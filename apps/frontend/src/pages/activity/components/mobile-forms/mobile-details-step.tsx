@@ -35,7 +35,7 @@ import { Checkbox } from "@wealthfolio/ui/components/ui/checkbox";
 import { Label } from "@wealthfolio/ui/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@wealthfolio/ui/components/ui/radio-group";
 import { Textarea } from "@wealthfolio/ui/components/ui/textarea";
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFormContext } from "react-hook-form";
 
 import { useAutoTradeFees } from "@/lib/trade-fees";
@@ -1420,11 +1420,14 @@ function MobileAccountSheet({
   }, [accounts, t]);
   // A long list gets a search, as the category and symbol pickers have.
   const showSearch = accounts.length > 8;
+  // Fork: the search takes focus on open, so the keyboard comes up with the list;
+  // swiping the list puts it away (SheetScreen).
+  const searchRef = useRef<HTMLInputElement>(null);
 
   return (
-    <SheetScreen open={open} onOpenChange={onOpenChange} title={title}>
+    <SheetScreen open={open} onOpenChange={onOpenChange} title={title} initialFocus={searchRef}>
       <Command className="h-auto min-h-0 flex-1 rounded-none bg-transparent [&_[data-slot=command-input-wrapper]]:shrink-0">
-        {showSearch && <CommandInput placeholder={t("common:search_accounts")} />}
+        {showSearch && <CommandInput ref={searchRef} placeholder={t("common:search_accounts")} />}
         <CommandList className="max-h-none min-h-0 flex-1">
           {groups.map((group, index) => (
             <CommandGroup key={group.heading ?? index} heading={group.heading}>

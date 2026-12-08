@@ -396,6 +396,7 @@ export const SpendingTransactionsTab = forwardRef<SpendingTransactionsTabHandle>
             currency: a.currency,
             accountType: a.accountType,
             meta: a.meta,
+            group: a.group,
             restrictionLevel: getActivityRestrictionLevel(a),
           })),
       [accounts],

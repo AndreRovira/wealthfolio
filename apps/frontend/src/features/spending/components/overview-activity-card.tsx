@@ -119,6 +119,7 @@ export function OverviewActivityCard({ ref }: { ref?: Ref<{ openAddForm: () => v
           currency: a.currency,
           accountType: a.accountType,
           meta: a.meta,
+          group: a.group,
           restrictionLevel: getActivityRestrictionLevel(a),
         })),
     [accounts],

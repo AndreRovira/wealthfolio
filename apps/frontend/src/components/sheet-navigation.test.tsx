@@ -1,11 +1,17 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ResponsiveSelect } from "@wealthfolio/ui/components/ui/responsive-select";
 import { DatePickerInput } from "@wealthfolio/ui/components/ui/date-picker-input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@wealthfolio/ui/components/ui/sheet";
 import { SheetNavigation, SheetScreen } from "@wealthfolio/ui/components/ui/sheet-navigation";
-import { useState } from "react";
+import {
+  Command,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@wealthfolio/ui/components/ui/command";
+import { useRef, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -276,6 +282,66 @@ describe("SheetScreen focus on close", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Shares" })).toHaveFocus());
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByRole("textbox", { name: "Shares" })).toHaveFocus();
+  });
+});
+
+describe("SheetScreen search list on touch", () => {
+  function SearchList({ focusSearch }: { focusSearch: boolean }) {
+    const [open, setOpen] = useState(false);
+    const searchRef = useRef<HTMLInputElement>(null);
+    return (
+      <SheetNavigation>
+        <button type="button" onClick={() => setOpen(true)}>
+          Account
+        </button>
+        <SheetScreen
+          open={open}
+          onOpenChange={setOpen}
+          title="Select account"
+          initialFocus={focusSearch ? searchRef : undefined}
+        >
+          <Command>
+            <CommandInput ref={searchRef} placeholder="Search" />
+            <CommandList>
+              <CommandItem>Checking</CommandItem>
+              <CommandItem>Visa</CommandItem>
+            </CommandList>
+          </Command>
+        </SheetScreen>
+      </SheetNavigation>
+    );
+  }
+
+  // cmdk focuses its search when the row under the finger changes, which on a phone
+  // brought the keyboard up mid-swipe.
+  it.each([
+    ["puts the keyboard away when the search has focus", true],
+    ["does not bring the keyboard up when the list has focus", false],
+  ])("a swipe over the rows %s", async (_name, focusSearch) => {
+    const user = userEvent.setup();
+    render(<SearchList focusSearch={focusSearch} />);
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    const picker = await screen.findByRole("dialog", { name: "Select account" });
+    const search = within(picker).getByPlaceholderText("Search");
+    if (focusSearch) expect(search).toHaveFocus();
+    else expect(picker.querySelector("[cmdk-root]")).toHaveFocus();
+
+    fireEvent.pointerMove(within(picker).getByRole("option", { name: "Visa" }), {
+      pointerType: "touch",
+    });
+
+    expect(picker).toHaveFocus();
+  });
+
+  it("leaves the search focused when a mouse moves over the rows", async () => {
+    const user = userEvent.setup();
+    render(<SearchList focusSearch />);
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    const picker = await screen.findByRole("dialog", { name: "Select account" });
+    fireEvent.pointerMove(within(picker).getByRole("option", { name: "Visa" }), {
+      pointerType: "mouse",
+    });
+    expect(within(picker).getByPlaceholderText("Search")).toHaveFocus();
   });
 });
 
