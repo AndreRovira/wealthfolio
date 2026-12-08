@@ -457,6 +457,7 @@
     "note": "Note",
     "noteLower": "note",
     "removeLine": "Remove split line {{number}}",
+    "percentage": "Percentage",
     "addLine": "Add line",
     "distributeEvenly": "Distribute evenly",
     "clearSplit": "Clear split",

@@ -476,6 +476,7 @@
     "note": "Note",
     "noteLower": "note",
     "removeLine": "Supprimer la ligne de ventilation {{number}}",
+    "percentage": "Pourcentage",
     "addLine": "Ajouter une ligne",
     "distributeEvenly": "Répartir équitablement",
     "clearSplit": "Effacer la ventilation",

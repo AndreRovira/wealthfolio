@@ -158,7 +158,7 @@ describe("SplitTransactionSheet", () => {
   });
 
   it.each<TextDirection>(["ltr", "rtl"])(
-    "edits and distributes eight-decimal lines in %s",
+    "edits eight-decimal lines and gives the last line the rest in %s",
     async (direction) => {
       const user = userEvent.setup();
       const onSave = renderSheet(
@@ -167,16 +167,14 @@ describe("SplitTransactionSheet", () => {
         vi.fn(),
         direction,
       );
-      const [line] = screen.getAllByRole("textbox");
+      const [line, last] = screen.getAllByRole("textbox", { name: "Amount" });
       await waitForSheetFocus();
 
       await user.clear(line);
       await user.type(line, "6.123456789");
 
       expect(line).toHaveValue("6.12345678");
-      expect(screen.getByText(/6\.2222.*USD/)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-      fireEvent.click(screen.getByRole("button", { name: "Distribute evenly" }));
+      expect(last).toHaveValue("6.22222213");
       expect(savedAmounts(onSave)).toEqual(["6.12345678", "6.22222213"]);
     },
   );
@@ -202,10 +200,54 @@ describe("SplitTransactionSheet", () => {
     expect(savedAmounts(onSave)).toEqual(["0.618", "0.617"]);
   });
 
+  it("takes a typed percentage and gives the last line the rest", async () => {
+    const user = userEvent.setup();
+    renderSheet(splitRow("77.77", "USD", ["77.77"]), "en-US");
+    await waitForSheetFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+    const percents = () => screen.getAllByRole("textbox", { name: "Percentage" });
+    const amounts = () => screen.getAllByRole("textbox", { name: "Amount" });
+
+    await user.clear(percents()[0]);
+    await user.type(percents()[0], "33");
+    await user.clear(percents()[1]);
+    await user.type(percents()[1], "12.5");
+
+    // A typed percentage stays as typed though its amount rounds (25.66 is 32.99%),
+    // and the last line shows what is left of 100 (42.39 alone would read 54.51).
+    expect(percents().map((input) => (input as HTMLInputElement).value)).toEqual([
+      "33",
+      "12.5",
+      "54.5",
+    ]);
+    expect(amounts().map((input) => (input as HTMLInputElement).value)).toEqual([
+      "25.66",
+      "9.72",
+      "42.39",
+    ]);
+  });
+
+  it("leaves the other lines alone when the last line is typed", async () => {
+    const user = userEvent.setup();
+    renderSheet(splitRow("100", "USD", ["60", "40"]), "en-US");
+    await waitForSheetFocus();
+    const [first, last] = screen.getAllByRole("textbox", { name: "Amount" });
+
+    await user.clear(last);
+    await user.type(last, "30");
+
+    expect(first).toHaveValue("60");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    // Removing a line hands what it held to the last one left.
+    fireEvent.click(screen.getByRole("button", { name: "Remove split line 2" }));
+    expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("100");
+  });
+
   it("limits split lines to the decimals they are summed in", async () => {
     const user = userEvent.setup();
     renderSheet(splitRow("10", "KWD", ["10"]), "en-US");
-    const [line] = screen.getAllByRole("textbox");
+    const [line] = screen.getAllByRole("textbox", { name: "Amount" });
     await waitForSheetFocus();
 
     await user.clear(line);

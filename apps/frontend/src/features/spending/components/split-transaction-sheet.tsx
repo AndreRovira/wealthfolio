@@ -33,6 +33,7 @@ import {
   canDistributeSplitUnits,
   distributeEvenlyUnits,
   distributeRemainingUnits,
+  percentOfUnits,
   significantDecimals,
   splitUnitsToAmount,
   toSplitUnits,
@@ -51,6 +52,8 @@ interface SplitLineState {
   taxonomyId: string;
   categoryId: string;
   amount: number | undefined;
+  /** The percentage as typed, while the amount still comes from it. */
+  percent?: number;
   note: string;
 }
 
@@ -115,7 +118,7 @@ function splitLineColor(category: TaxonomyCategory | undefined, index: number) {
 
 function linePercentage(lineUnits: number, totalUnits: number) {
   if (totalUnits <= 0) return 0;
-  return Math.round((Math.max(lineUnits, 0) / totalUnits) * 100);
+  return Math.round((Math.max(lineUnits, 0) / totalUnits) * 10000) / 100;
 }
 
 export function SplitTransactionSheet({
@@ -136,6 +139,8 @@ export function SplitTransactionSheet({
   const taxonomyId = taxonomyForBucket(activity?.cashFlowBucket);
   const currency = activity?.currency || "USD";
   const currencySymbol = formatting.formatCurrencySymbol(currency);
+  // The region's own percent sign, taken from a formatted zero.
+  const percentSign = numbers.formatPercent(0, { digits: 0 }).replace(/[\p{N}\s]/gu, "");
   // Keep at least cents, the currency's fraction digits, and the total's own decimals
   // so the split lines can add up to the stored amount.
   const splitDecimals = Math.max(
@@ -207,6 +212,17 @@ export function SplitTransactionSheet({
     emptyAmountIndexes.length,
     lines.length,
   );
+  // Each line's percentage as shown: the one typed, else the amount's share. When
+  // the split adds up, the last line shows what the others leave of 100, so the
+  // column adds up too despite each amount's rounding.
+  const shownPercents = lines.map(
+    (line) =>
+      line.percent ?? linePercentage(toSplitUnits(line.amount, splitDecimals), totalAbsUnits),
+  );
+  if (lines.length > 1 && remainingUnits === 0 && lines.at(-1)?.percent === undefined) {
+    const others = shownPercents.slice(0, -1).reduce((sum, percent) => sum + percent, 0);
+    shownPercents[lines.length - 1] = Math.max(Math.round((100 - others) * 100) / 100, 0);
+  }
   const allocationSegments = useMemo(() => {
     const lineSegments = lines
       .map((line, index) => {
@@ -238,14 +254,36 @@ export function SplitTransactionSheet({
     setLines((current) => current.map((line) => (line.id === id ? { ...line, ...patch } : line)));
   };
 
+  // Fork: the last line takes what the others leave, so the split keeps adding up.
+  const fillLastLine = (current: SplitLineState[]) => {
+    const last = current.at(-1);
+    if (!last) return current;
+    const others = current
+      .slice(0, -1)
+      .reduce((sum, line) => sum + toSplitUnits(line.amount, splitDecimals), 0);
+    const rest = Math.max(totalAbsUnits - others, 0);
+    return [
+      ...current.slice(0, -1),
+      { ...last, amount: splitUnitsToAmount(rest, splitDecimals), percent: undefined },
+    ];
+  };
+
+  // An amount or a percentage typed on a line; typing on the last line leaves it alone.
+  const setLineAmount = (id: string, patch: Pick<SplitLineState, "amount" | "percent">) => {
+    setLines((current) => {
+      const next = current.map((line) => (line.id === id ? { ...line, ...patch } : line));
+      return current.at(-1)?.id === id ? next : fillLastLine(next);
+    });
+  };
+
   const handleAddLine = () => {
     if (!taxonomyId) return;
-    setLines((current) => [...current, makeLine(taxonomyId)]);
+    setLines((current) => fillLastLine([...current, makeLine(taxonomyId)]));
   };
 
   const handleRemoveLine = (id: string) => {
     setLines((current) =>
-      current.length > 1 ? current.filter((line) => line.id !== id) : current,
+      current.length > 1 ? fillLastLine(current.filter((line) => line.id !== id)) : current,
     );
     setExpandedNoteLineIds((current) => {
       const next = new Set(current);
@@ -270,7 +308,11 @@ export function SplitTransactionSheet({
         current.map((line, index) => {
           const emptyIndex = emptyAmountIndexes.indexOf(index);
           return emptyIndex >= 0
-            ? { ...line, amount: splitUnitsToAmount(amounts[emptyIndex], splitDecimals) }
+            ? {
+                ...line,
+                amount: splitUnitsToAmount(amounts[emptyIndex], splitDecimals),
+                percent: undefined,
+              }
             : line;
         }),
       );
@@ -282,6 +324,7 @@ export function SplitTransactionSheet({
       current.map((line, index) => ({
         ...line,
         amount: splitUnitsToAmount(amounts[index], splitDecimals),
+        percent: undefined,
       })),
     );
   };
@@ -397,7 +440,6 @@ export function SplitTransactionSheet({
                   const category = categories.get(line.categoryId);
                   const label = categoryLabel(t, category, categories);
                   const color = splitLineColor(category, index);
-                  const amountUnits = toSplitUnits(line.amount, splitDecimals);
                   const showNoteInput =
                     line.note.trim().length > 0 || expandedNoteLineIds.has(line.id);
                   return (
@@ -457,11 +499,31 @@ export function SplitTransactionSheet({
                           )}
                         </div>
 
-                        <span className="bg-muted/60 text-muted-foreground inline-flex h-8 items-center rounded-md px-2 text-xs font-medium tabular-nums">
-                          {numbers.formatPercent(linePercentage(amountUnits, totalAbsUnits) / 100, {
-                            digits: 0,
-                          })}
-                        </span>
+                        <div className="relative w-16">
+                          <MoneyInput
+                            aria-label={t("spending:split.percentage")}
+                            value={shownPercents[index]}
+                            maxDecimalPlaces={2}
+                            onValueChange={(value: number | undefined, isUserEdit?: boolean) => {
+                              // The amount's own edits come back here as a new value.
+                              if (!isUserEdit) return;
+                              setLineAmount(line.id, {
+                                percent: value,
+                                amount:
+                                  value === undefined
+                                    ? undefined
+                                    : splitUnitsToAmount(
+                                        percentOfUnits(totalAbsUnits, value),
+                                        splitDecimals,
+                                      ),
+                              });
+                            }}
+                            className="bg-background hover:bg-muted !h-8 rounded-md px-2 pe-5 text-end text-sm shadow-none transition-colors focus-visible:ring-2 md:text-sm"
+                          />
+                          <span className="text-muted-foreground pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-xs">
+                            {percentSign}
+                          </span>
+                        </div>
                         <div className="relative w-24">
                           <span className="text-muted-foreground pointer-events-none absolute start-2 top-1/2 -translate-y-1/2 text-xs">
                             {currencySymbol}
@@ -470,9 +532,11 @@ export function SplitTransactionSheet({
                             aria-label={t("common:amount")}
                             value={line.amount ?? 0}
                             maxDecimalPlaces={splitDecimals}
-                            onValueChange={(value: number | undefined) =>
-                              updateLine(line.id, { amount: value ?? undefined })
-                            }
+                            onValueChange={(value: number | undefined, isUserEdit?: boolean) => {
+                              // A percentage's amount comes back here as a new value.
+                              if (!isUserEdit) return;
+                              setLineAmount(line.id, { amount: value, percent: undefined });
+                            }}
                             className="bg-background hover:bg-muted !h-8 rounded-md px-2 ps-5 text-end text-sm shadow-none transition-colors focus-visible:ring-2 md:text-sm"
                           />
                         </div>

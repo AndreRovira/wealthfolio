@@ -942,6 +942,7 @@
     "noteLower": "ملاحظة",
     "remainingOf": "المتبقي من {{amount}}",
     "removeLine": "إزالة سطر التقسيم {{number}}",
+    "percentage": "النسبة المئوية",
     "title": "تقسيم المعاملة",
     "transactionFallback": "معاملة",
     "replaceWithCategory": "استبدال التقسيمات بفئة واحدة",

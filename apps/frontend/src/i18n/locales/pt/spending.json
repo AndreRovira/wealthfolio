@@ -476,6 +476,7 @@
     "note": "Nota",
     "noteLower": "nota",
     "removeLine": "Remover linha dividida {{number}}",
+    "percentage": "Porcentagem",
     "addLine": "Adicionar linha",
     "distributeEvenly": "Distribuir uniformemente",
     "clearSplit": "Limpar divisão",

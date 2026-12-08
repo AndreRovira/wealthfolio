@@ -27,6 +27,11 @@ export function splitUnitsToAmount(units: number, decimals: number): number {
   return units / 10 ** decimals;
 }
 
+/** The units a percentage of the total comes to, to the nearest unit. */
+export function percentOfUnits(totalUnits: number, percent: number): number {
+  return Math.round((Math.abs(totalUnits) * percent) / 100);
+}
+
 export function distributeRemainingUnits(
   totalUnits: number,
   assignedUnits: number,

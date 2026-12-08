@@ -451,6 +451,7 @@
     "note": "메모",
     "noteLower": "메모",
     "removeLine": "분할 항목 {{number}} 삭제",
+    "percentage": "비율",
     "addLine": "항목 추가",
     "distributeEvenly": "균등 분배",
     "clearSplit": "분할 지우기",

@@ -451,6 +451,7 @@
     "note": "备注",
     "noteLower": "备注",
     "removeLine": "移除拆分行 {{number}}",
+    "percentage": "百分比",
     "addLine": "添加行",
     "distributeEvenly": "平均分配",
     "clearSplit": "清除拆分",

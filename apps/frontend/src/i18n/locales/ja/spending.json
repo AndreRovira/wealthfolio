@@ -451,6 +451,7 @@
     "note": "メモ",
     "noteLower": "メモ",
     "removeLine": "分割明細{{number}}を削除",
+    "percentage": "割合",
     "addLine": "明細を追加",
     "distributeEvenly": "均等に配分",
     "clearSplit": "分割をクリア",
