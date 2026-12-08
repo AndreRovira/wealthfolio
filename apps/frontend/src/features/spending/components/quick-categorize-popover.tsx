@@ -1,5 +1,5 @@
 import { getCategoryLabel } from "@/lib/taxonomy-labels";
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -173,6 +173,9 @@ export function QuickCategorizePopover({
 
   // Typing on the closed trigger opens the list with that text as the search,
   // so Tab + letters + arrows + Enter picks a category without the mouse.
+  // Fork: in a phone form's sheet the search takes focus on open, so the keyboard
+  // comes up with the list; swiping the list puts it away (SheetScreen).
+  const searchRef = useRef<HTMLInputElement>(null);
   const openFromKey = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "ArrowDown" && !open) {
@@ -194,6 +197,7 @@ export function QuickCategorizePopover({
       )}
     >
       <CommandInput
+        ref={searchRef}
         value={search}
         onValueChange={setSearch}
         placeholder={t("spending:category.searchCategories")}
@@ -272,6 +276,7 @@ export function QuickCategorizePopover({
           open={open}
           onOpenChange={handleOpenChange}
           title={title ?? t("spending:cashForm.pickCategory")}
+          initialFocus={searchRef}
         >
           {commandContent}
         </SheetScreen>
