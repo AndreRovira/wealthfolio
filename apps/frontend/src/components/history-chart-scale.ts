@@ -1,12 +1,11 @@
-const LOG_SCALE_MIN_POINTS = 3;
-const LOG_SCALE_MIN_RATIO = 10;
 const LINEAR_DOMAIN_PADDING_RATIO = 0.15;
 const FIT_VISIBLE_UPPER_PADDING_RATIO = 0.04;
 const LINEAR_ZERO_ANCHOR_RANGE_RATIO = 0.2;
 const LINEAR_MIN_VISIBLE_SPAN_RATIO = 0.0001;
 const LINEAR_MIN_VISIBLE_SPAN = 0.01;
 
-export type HistoryChartScale = "linear" | "log";
+// Fork: always linear, so the height of the area is proportional to the money.
+export type HistoryChartScale = "linear";
 export type HistoryChartScaleMode = "automatic" | "fit-visible";
 
 export interface HistoryChartScaleDataPoint {
@@ -123,50 +122,9 @@ export function getAutomaticHistoryChartScale(
     }
   }
 
-  if (mode === "fit-visible") {
-    return {
-      scale: "linear",
-      domain: linearDomain,
-      showNetContribution: showNetContributionInLinearScale,
-    };
-  }
-
-  if (totalValues.length < LOG_SCALE_MIN_POINTS) {
-    return {
-      scale: "linear",
-      domain: linearDomain,
-      showNetContribution: showNetContributionInLinearScale,
-    };
-  }
-
-  if (totalValues.some((value) => value <= 0)) {
-    return {
-      scale: "linear",
-      domain: linearDomain,
-      showNetContribution: showNetContributionInLinearScale,
-    };
-  }
-
-  const minTotalValue = Math.min(...totalValues);
-  const maxTotalValue = Math.max(...totalValues);
-
-  if (maxTotalValue / minTotalValue < LOG_SCALE_MIN_RATIO) {
-    return {
-      scale: "linear",
-      domain: linearDomain,
-      showNetContribution: showNetContributionInLinearScale,
-    };
-  }
-
-  const logDomain: [number, number] = [minTotalValue * 0.95, maxTotalValue * 1.05];
-  const showNetContribution = netContributionValues.every(
-    (value) =>
-      Number.isFinite(value) && value > 0 && value >= logDomain[0] && value <= logDomain[1],
-  );
-
   return {
-    scale: "log",
-    domain: logDomain,
-    showNetContribution,
+    scale: "linear",
+    domain: linearDomain,
+    showNetContribution: showNetContributionInLinearScale,
   };
 }

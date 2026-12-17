@@ -357,12 +357,7 @@ export function HistoryChart({
           )}
         />
         <XAxis hide dataKey="date" type="category" />
-        <YAxis
-          hide
-          type="number"
-          scale={scaleConfig.scale === "log" ? "log" : "auto"}
-          domain={scaleConfig.domain}
-        />
+        <YAxis hide type="number" scale="auto" domain={scaleConfig.domain} />
         <Area
           animationDuration={300}
           animationEasing="ease-out"

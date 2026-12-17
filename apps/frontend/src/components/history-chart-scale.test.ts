@@ -195,29 +195,16 @@ describe("getAutomaticHistoryChartScale", () => {
     expect(scale.domain[1]).toBeCloseTo(0.123);
   });
 
-  it("uses log scale for positive periods spanning at least one order of magnitude", () => {
+  it("stays linear when values span orders of magnitude", () => {
+    // A savings account that grew 37x through contributions, like a PPR.
     const scale = getAutomaticHistoryChartScale([
-      { totalValue: 100, netContribution: 100 },
-      { totalValue: 1000, netContribution: 900 },
-      { totalValue: 1500, netContribution: 1100 },
+      { totalValue: 11_196, netContribution: 11_196 },
+      { totalValue: 150_000, netContribution: 140_000 },
+      { totalValue: 421_227, netContribution: 350_000 },
     ]);
 
-    expect(scale.scale).toBe("log");
+    expect(scale.scale).toBe("linear");
+    expect(scale.domain[0]).toBe(0);
     expect(scale.showNetContribution).toBe(true);
-    expect(scale.domain[0]).toBeCloseTo(95);
-    expect(scale.domain[1]).toBeCloseTo(1575);
-  });
-
-  it("hides net contribution in log scale when it would make the axis invalid", () => {
-    const scale = getAutomaticHistoryChartScale([
-      { totalValue: 100, netContribution: 0 },
-      { totalValue: 1500, netContribution: 1000 },
-      { totalValue: 2000, netContribution: -100 },
-    ]);
-
-    expect(scale.scale).toBe("log");
-    expect(scale.showNetContribution).toBe(false);
-    expect(scale.domain[0]).toBeCloseTo(95);
-    expect(scale.domain[1]).toBeCloseTo(2100);
   });
 });
