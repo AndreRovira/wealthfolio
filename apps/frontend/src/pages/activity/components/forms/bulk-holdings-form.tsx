@@ -1,5 +1,4 @@
-import { AccountSelector } from "@/components/account-selector";
-import { accountPickerItems } from "@/components/account-picker-items";
+import { AccountPicker } from "@/components/account-picker";
 import { TickerAvatar } from "@/components/ticker-avatar";
 import TickerSearchInput from "@/components/ticker-search";
 import { useAccounts } from "@/hooks/use-accounts";
@@ -22,14 +21,8 @@ import {
   FormRowLabel,
   FormRowValue,
   formRowClassName,
-  formRowValueClassName,
   MoneyInput,
   QuantityInput,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   useAmountFormatting,
 } from "@wealthfolio/ui";
 import { Icons } from "@wealthfolio/ui/components/ui/icons";
@@ -458,7 +451,7 @@ export const BulkHoldingsForm = ({ onAccountChange, defaultAccount }: BulkHoldin
     [accounts, defaultAccount, selectedAccountId],
   );
 
-  // The accounts AccountSelector offers here, for the phone's account screen.
+  // The accounts this form takes: transaction-tracked ones that hold positions.
   const holdingsAccounts = useMemo(
     () =>
       accounts.filter(
@@ -477,10 +470,16 @@ export const BulkHoldingsForm = ({ onAccountChange, defaultAccount }: BulkHoldin
         : holdingsAccounts,
     [holdingsAccounts, selectedAccount],
   );
-  const ungroupedLabel = t("dashboard:uncategorized");
-  const accountItems = useMemo(
-    () => accountPickerItems(phoneAccounts, ungroupedLabel),
-    [phoneAccounts, ungroupedLabel],
+  const accountOptions = useMemo(
+    () =>
+      phoneAccounts.map((acc) => ({
+        value: acc.id,
+        label: acc.name,
+        currency: acc.currency,
+        accountType: acc.accountType,
+        group: acc.group,
+      })),
+    [phoneAccounts],
   );
 
   // Handle account selection with improved focus management
@@ -544,60 +543,54 @@ export const BulkHoldingsForm = ({ onAccountChange, defaultAccount }: BulkHoldin
     <FormField
       control={control}
       name="accountId"
-      render={({ field }) =>
-        isMobile ? (
-          <FormItem className="gap-0">
-            <FormLabel className="sr-only">{t("activity:field_account")}</FormLabel>
-            <Select
-              items={accountItems}
-              value={field.value}
-              onValueChange={(accountId) => {
-                const account = phoneAccounts.find((acc) => acc.id === accountId);
-                if (!account) return;
-                field.onChange(account.id);
-                handleAccountSelect(account);
-              }}
-            >
+      render={({ field }) => (
+        <FormItem className={cn(isMobile && "gap-0")}>
+          <FormLabel className={cn(isMobile && "sr-only")}>{t("activity:field_account")}</FormLabel>
+          {/* Fork: the app's one account picker, as every form's. */}
+          <AccountPicker
+            options={accountOptions}
+            value={field.value ?? ""}
+            onValueChange={(accountId) => {
+              const account = phoneAccounts.find((acc) => acc.id === accountId);
+              if (!account) return;
+              field.onChange(account.id);
+              handleAccountSelect(account);
+            }}
+            title={t("activity:field_account")}
+            trigger={
               <FormControl>
-                <SelectTrigger ref={field.ref} className={formRowClassName}>
-                  <FormRowLabel>{t("activity:field_account")}</FormRowLabel>
-                  <SelectValue
-                    className={formRowValueClassName}
-                    placeholder={t("activity:select_account_placeholder")}
-                  />
-                </SelectTrigger>
+                <Button
+                  ref={field.ref}
+                  type="button"
+                  variant="field"
+                  role="combobox"
+                  aria-label={t("activity:field_account")}
+                  className={isMobile ? formRowClassName : "w-full justify-between"}
+                >
+                  {isMobile && <FormRowLabel>{t("activity:field_account")}</FormRowLabel>}
+                  <span
+                    className={cn(
+                      "truncate",
+                      !selectedAccount && "text-muted-foreground",
+                      isMobile && "text-muted-foreground ms-auto",
+                    )}
+                  >
+                    {selectedAccount
+                      ? selectedAccount.name
+                      : t("activity:select_account_placeholder")}
+                  </span>
+                  {isMobile ? (
+                    <Icons.ChevronRight className="ms-2 h-4 w-4 shrink-0 opacity-50 rtl:rotate-180" />
+                  ) : (
+                    <Icons.ChevronDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
+                  )}
+                </Button>
               </FormControl>
-              <SelectContent>
-                {phoneAccounts.map((acc) => (
-                  <SelectItem key={acc.id} value={acc.id}>
-                    {acc.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FormMessage className="px-4 pb-2" />
-          </FormItem>
-        ) : (
-          <FormItem>
-            <FormLabel>{t("activity:field_account")}</FormLabel>
-            <FormControl>
-              <AccountSelector
-                ref={field.ref}
-                selectedAccount={selectedAccount}
-                setSelectedAccount={(account) => {
-                  field.onChange(account?.id || "");
-                  handleAccountSelect(account);
-                }}
-                variant="form"
-                filterActive={true}
-                trackingModes={["TRANSACTIONS"]}
-                accountPurpose={AccountPurpose.HOLDINGS}
-              />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )
-      }
+            }
+          />
+          <FormMessage className={cn(isMobile && "px-4 pb-2")} />
+        </FormItem>
+      )}
     />
   );
 

@@ -21,7 +21,7 @@ vi.mock("@wealthfolio/ui", () => ({
   Icons: { ChevronDown: () => null },
 }));
 
-vi.mock("@/features/spending/components/account-picker", () => ({
+vi.mock("@/components/account-picker", () => ({
   AccountPicker: ({
     value,
     onValueChange,

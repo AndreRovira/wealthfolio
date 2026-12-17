@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
 import { Skeleton } from "@wealthfolio/ui/components/ui/skeleton";
+import { accountTypeLabel } from "@/components/account-picker";
 import { useAccounts } from "@/hooks/use-accounts";
 import { usePortfolios } from "@/hooks/use-portfolios";
 import { useSettings } from "@/hooks/use-settings";
@@ -491,7 +492,7 @@ export const AccountSelector = forwardRef<HTMLButtonElement, AccountSelectorProp
                         {showPortfolios && !hasPortfolioGroup && portfoliosGroup}
                         {sortedGroups.map(([type, typeAccounts]) => (
                           <Fragment key={type}>
-                            <CommandGroup heading={type}>
+                            <CommandGroup heading={accountTypeLabel(t, type)}>
                               {typeAccounts.map((account) => {
                                 const IconComponent = getAccountTypeIcon(account.accountType);
                                 return (

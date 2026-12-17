@@ -14,7 +14,6 @@ import { useEffectOnChange } from "@/hooks/use-effect-on-change";
 import { createActivity, updateActivity } from "@/adapters";
 import { useAccounts } from "@/hooks/use-accounts";
 import { useIsMobileViewport, usePlatform } from "@/hooks/use-platform";
-import { accountPickerItems } from "@/components/account-picker-items";
 import { DiscardChangesDialog } from "@/components/discard-changes-dialog";
 import { TypeChoice } from "@/components/type-choice";
 import { useTaxonomy } from "@/hooks/use-taxonomies";
@@ -82,7 +81,7 @@ import { AdvancedOptionsSection } from "@/pages/activity/components/forms/fields
 import { canConvertToTransfer } from "@/pages/activity/components/transfer-link-utils";
 import { CashActivityReclassification } from "@/pages/activity/components/cash-activity-reclassification";
 import { useSpendingSettings } from "../hooks/use-spending-settings";
-import { AccountPicker } from "./account-picker";
+import { AccountPicker } from "@/components/account-picker";
 import { CategoryIconTile } from "./category-chips";
 import { QuickCategorizePopover } from "./quick-categorize-popover";
 import { QuickEventPopover } from "./quick-event-popover";
@@ -242,18 +241,16 @@ export function CashActivityForm({
     );
   }, [accounts, activity?.accountId, trackedAccountIds, isQuickEntry, intent]);
 
-  const accountItems = useMemo(
+  const accountOptions = useMemo(
     () =>
-      spendingAccounts.map((acc) => ({ value: acc.id, label: `${acc.name} (${acc.currency})` })),
+      spendingAccounts.map((acc) => ({
+        value: acc.id,
+        label: acc.name,
+        currency: acc.currency,
+        accountType: acc.accountType,
+        group: acc.group,
+      })),
     [spendingAccounts],
-  );
-  // The phone screen lists each account with its type icon and currency, under its
-  // group when the accounts span more than one. Keyed on the label string, not `t`,
-  // so the items keep their identity across renders.
-  const uncategorizedLabel = t("dashboard:uncategorized");
-  const accountScreenItems = useMemo(
-    () => accountPickerItems(spendingAccounts, uncategorizedLabel),
-    [spendingAccounts, uncategorizedLabel],
   );
 
   // Used only to look up the selected category's name/color for the trigger label.
@@ -605,64 +602,50 @@ export function CashActivityForm({
     <FormField
       control={form.control}
       name="accountId"
-      render={({ field }) =>
-        !isMobile ? (
-          // Fork: a searchable picker, so a keyboard finds one of many accounts.
-          <FormItem>
-            <FormLabel>{t("common:account")}</FormLabel>
+      render={({ field }) => {
+        const selected = spendingAccounts.find((acc) => acc.id === field.value);
+        const selectedLabel = selected
+          ? isMobile
+            ? selected.name
+            : `${selected.name} (${selected.currency})`
+          : t("spending:cashForm.selectAccount");
+        return (
+          <FormItem className={cn(isMobile && "gap-0")}>
+            <FormLabel className={cn(isMobile && "sr-only")}>{t("common:account")}</FormLabel>
+            {/* Fork: the app's one account picker, as every form's. */}
             <AccountPicker
-              options={accountItems}
+              options={accountOptions}
               value={field.value}
               onValueChange={field.onChange}
+              title={t("common:account")}
               trigger={
                 <FormControl>
-                  <button
+                  <Button
                     type="button"
+                    variant="field"
                     role="combobox"
-                    aria-haspopup="listbox"
                     aria-label={t("common:account")}
-                    className="border-input bg-input-bg dark:bg-input/30 hover:bg-accent/30 ring-offset-background focus:ring-ring h-input-height flex w-full items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors focus:ring-2 focus:ring-offset-2 focus:outline-none"
+                    className={isMobile ? formRowClassName : pickerTriggerClassName}
                   >
-                    <span className={cn("truncate", !field.value && "text-muted-foreground")}>
-                      {accountItems.find((o) => o.value === field.value)?.label ??
-                        t("spending:cashForm.selectAccount")}
+                    {isMobile && <FormRowLabel>{t("common:account")}</FormRowLabel>}
+                    <span
+                      className={cn(
+                        "truncate",
+                        !selected && "text-muted-foreground",
+                        isMobile && "text-muted-foreground ms-auto",
+                      )}
+                    >
+                      {selectedLabel}
                     </span>
-                    <Icons.ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
-                  </button>
+                    {pickerChevron}
+                  </Button>
                 </FormControl>
               }
             />
-            <FormMessage />
-          </FormItem>
-        ) : (
-          <FormItem className={cn(isMobile && "gap-0")}>
-            <FormLabel className={cn(isMobile && "sr-only")}>{t("common:account")}</FormLabel>
-            <Select
-              items={isMobile ? accountScreenItems : accountItems}
-              onValueChange={field.onChange}
-              value={field.value}
-            >
-              <FormControl>
-                <SelectTrigger className={cn(isMobile && formRowClassName)}>
-                  {isMobile && <FormRowLabel>{t("common:account")}</FormRowLabel>}
-                  <SelectValue
-                    className={cn(isMobile && formRowValueClassName)}
-                    placeholder={t("spending:cashForm.selectAccount")}
-                  />
-                </SelectTrigger>
-              </FormControl>
-              <SelectContent>
-                {spendingAccounts.map((acc) => (
-                  <SelectItem key={acc.id} value={acc.id}>
-                    {acc.name} ({acc.currency})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
             <FormMessage className={cn(isMobile && "px-4 pb-2")} />
           </FormItem>
-        )
-      }
+        );
+      }}
     />
   );
 

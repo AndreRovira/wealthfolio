@@ -10,11 +10,6 @@ import {
 import { useSettingsContext } from "@/lib/settings-provider";
 import {
   Button,
-  Command,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
   DatePickerInput,
   FormControl,
   FormDescription,
@@ -25,7 +20,6 @@ import {
   Icons,
   MoneyInput,
   QuantityInput,
-  SheetScreen,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -35,7 +29,7 @@ import { Checkbox } from "@wealthfolio/ui/components/ui/checkbox";
 import { Label } from "@wealthfolio/ui/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@wealthfolio/ui/components/ui/radio-group";
 import { Textarea } from "@wealthfolio/ui/components/ui/textarea";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, type RefObject } from "react";
 import { useFormContext } from "react-hook-form";
 
 import { useAutoTradeFees } from "@/lib/trade-fees";
@@ -64,7 +58,7 @@ import {
 import type { NewActivityFormValues } from "../forms/schemas";
 import { useIncomeAmounts, type IncomeAmountTypedLast } from "../forms/use-income-amounts";
 import { calculateIncomeFinalAmount, calculateTradeFinalCash } from "@/lib/activity-final-amount";
-import { AccountTypeIconTile } from "@/components/account-type-icon";
+import { AccountPicker, type AccountPickerOption } from "@/components/account-picker";
 
 interface MobileDetailsStepProps {
   accounts: AccountSelectOption[];
@@ -175,7 +169,6 @@ export function MobileDetailsStep({
     [accounts, activityType, isTransfer, transferMode],
   );
   const assetCurrency = watch("currency");
-  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
 
   // BUY/SELL asset type (stock/option/bond)
   const isBuyOrSell = TRADE_ACTIVITY_TYPES.includes(activityType);
@@ -206,7 +199,6 @@ export function MobileDetailsStep({
         : t("activity:field_account");
   const isSecuritiesTransfer = isTransfer && transferMode === "securities";
   const isCashTransfer = isTransfer && transferMode === "cash";
-  const [toAccountSheetOpen, setToAccountSheetOpen] = useState(false);
 
   const subtype = watch("subtype");
   const sellAssetId = watch("existingAssetId") || watch("assetId") || "";
@@ -869,23 +861,28 @@ export function MobileDetailsStep({
                   <FormLabel className="text-base leading-none font-medium">
                     {accountLabel}
                   </FormLabel>
-                  <FormControl>
-                    <Button
-                      variant="field"
-                      role="combobox"
-                      size="lg"
-                      className="w-full justify-between"
-                      onClick={() => setAccountSheetOpen(true)}
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-expanded={accountSheetOpen}
-                    >
-                      <span className={!field.value ? "text-muted-foreground" : ""}>
-                        {displayAccountText}
-                      </span>
-                      <Icons.ChevronRight className="ms-2 h-4 w-4 shrink-0 opacity-50 rtl:rotate-180" />
-                    </Button>
-                  </FormControl>
+                  <AccountPicker
+                    options={accountOptions(filteredAccounts)}
+                    value={field.value ?? ""}
+                    onValueChange={(accountValue) => setValue("accountId", accountValue)}
+                    title={accountLabel}
+                    trigger={
+                      <FormControl>
+                        <Button
+                          variant="field"
+                          role="combobox"
+                          size="lg"
+                          className="w-full justify-between"
+                          type="button"
+                        >
+                          <span className={!field.value ? "text-muted-foreground" : ""}>
+                            {displayAccountText}
+                          </span>
+                          <Icons.ChevronRight className="ms-2 h-4 w-4 shrink-0 opacity-50 rtl:rotate-180" />
+                        </Button>
+                      </FormControl>
+                    }
+                  />
                   <FormMessage />
                 </FormItem>
               )}
@@ -906,23 +903,30 @@ export function MobileDetailsStep({
                       <FormLabel className="text-base leading-none font-medium">
                         {t("activity:form.label_to_account")}
                       </FormLabel>
-                      <FormControl>
-                        <Button
-                          variant="field"
-                          role="combobox"
-                          size="lg"
-                          className="w-full justify-between"
-                          onClick={() => setToAccountSheetOpen(true)}
-                          type="button"
-                          aria-haspopup="dialog"
-                          aria-expanded={toAccountSheetOpen}
-                        >
-                          <span className={!field.value ? "text-muted-foreground" : ""}>
-                            {toDisplayText}
-                          </span>
-                          <Icons.ChevronRight className="ms-2 h-4 w-4 shrink-0 opacity-50 rtl:rotate-180" />
-                        </Button>
-                      </FormControl>
+                      <AccountPicker
+                        options={accountOptions(toAccountOptions)}
+                        value={field.value ?? ""}
+                        onValueChange={(accountValue) =>
+                          setValue("toAccountId" as any, accountValue)
+                        }
+                        title={t("activity:form.label_to_account")}
+                        trigger={
+                          <FormControl>
+                            <Button
+                              variant="field"
+                              role="combobox"
+                              size="lg"
+                              className="w-full justify-between"
+                              type="button"
+                            >
+                              <span className={!field.value ? "text-muted-foreground" : ""}>
+                                {toDisplayText}
+                              </span>
+                              <Icons.ChevronRight className="ms-2 h-4 w-4 shrink-0 opacity-50 rtl:rotate-180" />
+                            </Button>
+                          </FormControl>
+                        }
+                      />
                       <FormMessage />
                     </FormItem>
                   );
@@ -1353,107 +1357,16 @@ export function MobileDetailsStep({
           </AdvancedOptionsSection>
         </div>
       </>
-
-      {/* Account pickers open as screens of the form's sheet; they render there,
-          not in this hidden box. */}
-      <div className="hidden">
-        <MobileAccountSheet
-          accounts={filteredAccounts}
-          value={accountId}
-          title={accountLabel}
-          open={accountSheetOpen}
-          onOpenChange={setAccountSheetOpen}
-          onSelect={(accountValue) => {
-            setValue("accountId", accountValue);
-            setAccountSheetOpen(false);
-          }}
-        />
-        {isTransfer && !isExternal && (
-          <MobileAccountSheet
-            accounts={toAccountOptions}
-            value={toAccountId}
-            title={t("activity:form.label_to_account")}
-            open={toAccountSheetOpen}
-            onOpenChange={setToAccountSheetOpen}
-            onSelect={(accountValue) => {
-              setValue("toAccountId" as any, accountValue);
-              setToAccountSheetOpen(false);
-            }}
-          />
-        )}
-      </div>
     </div>
   );
 }
 
-interface MobileAccountSheetProps {
-  accounts: AccountSelectOption[];
-  title: string;
-  value?: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSelect: (accountValue: string) => void;
-}
-
-function MobileAccountSheet({
-  accounts,
-  title,
-  value,
-  open,
-  onOpenChange,
-  onSelect,
-}: MobileAccountSheetProps) {
-  const { t } = useTranslation();
-  // Sorted under their groups when they span more than one, as the expense form's are.
-  const groups = useMemo(() => {
-    const byGroup = new Map<string, AccountSelectOption[]>();
-    for (const account of accounts) {
-      const key = account.group?.trim() ?? "";
-      byGroup.set(key, [...(byGroup.get(key) ?? []), account]);
-    }
-    return byGroup.size < 2
-      ? [{ heading: undefined, items: accounts }]
-      : [...byGroup].map(([group, items]) => ({
-          heading: group || t("dashboard:uncategorized"),
-          items,
-        }));
-  }, [accounts, t]);
-  // A long list gets a search, as the category and symbol pickers have.
-  const showSearch = accounts.length > 8;
-  // Fork: the search takes focus on open, so the keyboard comes up with the list;
-  // swiping the list puts it away (SheetScreen).
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  return (
-    <SheetScreen open={open} onOpenChange={onOpenChange} title={title} initialFocus={searchRef}>
-      <Command className="h-auto min-h-0 flex-1 rounded-none bg-transparent [&_[data-slot=command-input-wrapper]]:shrink-0">
-        {showSearch && <CommandInput ref={searchRef} placeholder={t("common:search_accounts")} />}
-        <CommandList className="max-h-none min-h-0 flex-1">
-          {groups.map((group, index) => (
-            <CommandGroup key={group.heading ?? index} heading={group.heading}>
-              {group.items.map((account) => (
-                <CommandItem
-                  key={account.value}
-                  value={account.value}
-                  keywords={[account.label]}
-                  onSelect={() => onSelect(account.value)}
-                  className="flex items-center gap-2"
-                >
-                  <AccountTypeIconTile accountType={account.accountType} />
-                  <span className="min-w-0 flex-1 truncate">{account.label}</span>
-                  <span className="text-muted-foreground shrink-0 text-sm">{account.currency}</span>
-                  {account.value === value ? (
-                    <Icons.Check
-                      data-slot="command-item-check"
-                      className="text-muted-foreground h-4 w-4 shrink-0"
-                    />
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ))}
-        </CommandList>
-      </Command>
-    </SheetScreen>
-  );
+function accountOptions(accounts: AccountSelectOption[]): AccountPickerOption[] {
+  return accounts.map((account) => ({
+    value: account.value,
+    label: account.label,
+    currency: account.currency,
+    accountType: account.accountType,
+    group: account.group,
+  }));
 }

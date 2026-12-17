@@ -6,6 +6,7 @@ import {
   isActivityEditCancelled,
   useConvertToTransferSplitReview,
 } from "@/features/spending/components/activity-split-review-provider";
+import { AccountPicker } from "@/components/account-picker";
 import { useActivitySplits } from "@/features/spending/hooks/use-cash-activities";
 import { useEffectOnChange } from "@/hooks/use-effect-on-change";
 import {
@@ -950,25 +951,35 @@ function ConvertToTransferDialog({
             </button>
             {choice?.kind === "new" ? (
               <div className="grid gap-3 ps-7 sm:grid-cols-2">
-                <Select
-                  items={otherAccounts.map((account) => ({
+                {/* Fork: the app's one account picker, as every form's. */}
+                <AccountPicker
+                  options={otherAccounts.map((account) => ({
                     value: account.id,
-                    label: `${account.name} (${account.currency})`,
+                    label: account.name,
+                    currency: account.currency,
+                    accountType: account.accountType,
+                    group: account.group,
                   }))}
                   value={accountId}
-                  onValueChange={(value) => setAccountId(value ?? "")}
-                >
-                  <SelectTrigger aria-label={t("activity:transfer_match.convert_account")}>
-                    <SelectValue placeholder={t("activity:transfer_match.convert_account")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {otherAccounts.map((account) => (
-                      <SelectItem key={account.id} value={account.id}>
-                        {account.name} ({account.currency})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onValueChange={setAccountId}
+                  title={t("activity:transfer_match.convert_account")}
+                  trigger={
+                    <Button
+                      type="button"
+                      variant="field"
+                      role="combobox"
+                      aria-label={t("activity:transfer_match.convert_account")}
+                      className="w-full justify-between"
+                    >
+                      <span className={cn("truncate", !targetAccount && "text-muted-foreground")}>
+                        {targetAccount
+                          ? `${targetAccount.name} (${targetAccount.currency})`
+                          : t("activity:transfer_match.convert_account")}
+                      </span>
+                      <Icons.ChevronDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  }
+                />
                 {needsAmount ? (
                   <MoneyInput
                     value={amount ?? null}

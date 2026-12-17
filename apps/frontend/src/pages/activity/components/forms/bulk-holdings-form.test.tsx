@@ -6,6 +6,18 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BulkHoldingsForm } from "./bulk-holdings-form";
 
+// jsdom has neither; the account picker's command list uses both.
+if (typeof ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as typeof ResizeObserver;
+}
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => undefined;
+}
+
 const viewport = vi.hoisted(() => ({ mobile: false }));
 vi.mock("@/hooks/use-platform", () => ({ useIsMobileViewport: () => viewport.mobile }));
 const inventory = vi.hoisted(() => ({ accounts: [] as Record<string, unknown>[] }));

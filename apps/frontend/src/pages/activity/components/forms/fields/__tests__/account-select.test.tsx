@@ -60,7 +60,7 @@ describe("AccountSelect", () => {
       />,
     );
     await user.click(screen.getByTestId("account-select"));
-    await user.click(await screen.findByRole("option", { name: "USD Account (USD)" }));
+    await user.click(await screen.findByRole("option", { name: /^USD Account/ }));
     expect(screen.getByTestId("account-value")).toHaveTextContent("acc-usd");
     expect(screen.getByTestId("currency-value")).toHaveTextContent("GBP");
     expect(screen.getByTestId("fx-rate")).toHaveTextContent("1.2");
@@ -77,8 +77,8 @@ describe("AccountSelect", () => {
     render(<TestHarness accounts={accounts} defaultValues={{ accountId: "", currency: "" }} />);
     screen.getByTestId("account-select").focus();
     await user.keyboard("bbva");
-    expect(await screen.findByRole("option", { name: "BBVA Nomina (MXN)" })).toBeVisible();
-    expect(screen.queryByRole("option", { name: "EUR Account (EUR)" })).toBeNull();
+    expect(await screen.findByRole("option", { name: /^BBVA Nomina/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /^EUR Account/ })).toBeNull();
     await user.keyboard("{Enter}");
     expect(screen.getByTestId("account-value")).toHaveTextContent("acc-bbva");
     expect(screen.getByTestId("account-select")).toHaveTextContent("BBVA Nomina (MXN)");

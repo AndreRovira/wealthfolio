@@ -8,6 +8,7 @@ import { LoanInterestMethodSelect } from "./loan-interest-method-select";
 import { LoanFieldInfo } from "./loan-field-info";
 import { LoanDurationInput } from "./loan-duration-input";
 import { useEffect, useId, useMemo, useState } from "react";
+import { AccountPicker, type AccountPickerOption } from "@/components/account-picker";
 import { useAccounts } from "@/hooks/use-accounts";
 import { useLoanSchedulePreview } from "../hooks/use-loan-calculation";
 import {
@@ -766,9 +767,15 @@ function LiabilityFields({
   const { t } = useTranslation();
   const { accounts, isLoading: accountsLoading } = useAccounts();
   const eligibleAccounts = useMemo(() => paymentAccounts(accounts, currency), [accounts, currency]);
-  const paymentAccountOptions: ResponsiveSelectOption[] = [
+  const paymentAccountOptions: AccountPickerOption[] = [
     { value: "__none__", label: t("asset:loanPayments.no_account") },
-    ...eligibleAccounts.map((account) => ({ value: account.id, label: account.name })),
+    ...eligibleAccounts.map((account) => ({
+      value: account.id,
+      label: account.name,
+      currency: account.currency,
+      accountType: account.accountType,
+      group: account.group,
+    })),
   ];
   const dates = useDateFormatting();
   const values = form.watch() as LiabilityDetailsFormValues;
@@ -1139,21 +1146,36 @@ function LiabilityFields({
                     t("asset:loanPayments.paid_from"),
                     t("asset:loanPayments.paid_from_hint"),
                   )}
-                  <FormControl>
-                    <ResponsiveSelect
-                      // A value missing from the options would be reported back as empty.
-                      value={
-                        eligibleAccounts.find((account) => account.id === field.value)?.id ??
-                        "__none__"
-                      }
-                      onValueChange={(value) =>
-                        field.onChange(value && value !== "__none__" ? value : null)
-                      }
-                      options={paymentAccountOptions}
-                      sheetTitle={t("asset:loanPayments.paid_from")}
-                      aria-label={t("asset:loanPayments.paid_from")}
-                    />
-                  </FormControl>
+                  {/* Fork: the app's one account picker, as every form's. */}
+                  <AccountPicker
+                    // A value missing from the options would be reported back as empty.
+                    value={
+                      eligibleAccounts.find((account) => account.id === field.value)?.id ??
+                      "__none__"
+                    }
+                    onValueChange={(value) =>
+                      field.onChange(value && value !== "__none__" ? value : null)
+                    }
+                    options={paymentAccountOptions}
+                    title={t("asset:loanPayments.paid_from")}
+                    trigger={
+                      <FormControl>
+                        <Button
+                          type="button"
+                          variant="field"
+                          role="combobox"
+                          aria-label={t("asset:loanPayments.paid_from")}
+                          className="w-full justify-between"
+                        >
+                          <span className="truncate">
+                            {eligibleAccounts.find((account) => account.id === field.value)?.name ??
+                              t("asset:loanPayments.no_account")}
+                          </span>
+                          <Icons.ChevronDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </FormControl>
+                    }
+                  />
                   <AssetFormMessage />
                 </FormItem>
               )}
