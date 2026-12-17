@@ -54,6 +54,9 @@ export function MsiConvertDialog({
   const [activityId, setActivityId] = useState("");
   const [months, setMonths] = useState("6");
   const [firstDue, setFirstDue] = useState("");
+  // Empty means "total / months, rounded up to the cent"; a bank that rounds
+  // differently has its instalment typed here.
+  const [monthlyTyped, setMonthlyTyped] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -76,10 +79,12 @@ export function MsiConvertDialog({
         months: Number(months),
         firstDue,
         name: name || null,
+        monthly: monthlyTyped ? Number(monthlyTyped) : null,
       });
       toast.success(t("holdings:msi.converted"));
       setActivityId("");
       setName("");
+      setMonthlyTyped("");
       onOpenChange(false);
       // The charge became a loan: balances, holdings and envelopes all moved.
       void qc.invalidateQueries();
@@ -99,10 +104,25 @@ export function MsiConvertDialog({
     }
   };
 
-  const monthly = chosen ? chosen.amount / Math.max(1, Number(months) || 1) : 0;
   const count = Number(months);
+  const solvedMonthly = chosen
+    ? Math.ceil((chosen.amount * 100) / Math.max(1, count || 1)) / 100
+    : 0;
+  const monthly = monthlyTyped ? Number(monthlyTyped) : solvedMonthly;
+  // The server refuses an instalment that does not settle the charge in exactly `months`.
+  const monthlySettles =
+    !chosen ||
+    (monthly > 0 &&
+      monthly * (count - 1) < chosen.amount - 0.005 &&
+      monthly * count >= chosen.amount - 0.005);
   const ready =
-    !!chosen && Number.isInteger(count) && count >= 2 && count <= 60 && !!firstDue && !busy;
+    !!chosen &&
+    Number.isInteger(count) &&
+    count >= 2 &&
+    count <= 60 &&
+    !!firstDue &&
+    monthlySettles &&
+    !busy;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -157,6 +177,22 @@ export function MsiConvertDialog({
                 onChange={(e) => setFirstDue(e.target.value)}
               />
             </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="msi-monthly" className="text-xs">
+              {t("holdings:msi.monthly")}
+            </Label>
+            <Input
+              id="msi-monthly"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step={0.01}
+              value={monthlyTyped}
+              placeholder={chosen ? solvedMonthly.toFixed(2) : ""}
+              aria-invalid={!monthlySettles}
+              onChange={(e) => setMonthlyTyped(e.target.value)}
+            />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="msi-name" className="text-xs">

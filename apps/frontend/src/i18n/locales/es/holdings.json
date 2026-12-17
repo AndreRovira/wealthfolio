@@ -267,6 +267,7 @@
     "noCharges": "No hay cargos sin convertir en los últimos 120 días.",
     "months": "Meses",
     "firstDue": "Primera mensualidad",
+    "monthly": "Mensualidad",
     "name": "Nombre",
     "preview": "{{months}} mensualidades de",
     "convert": "Convertir",

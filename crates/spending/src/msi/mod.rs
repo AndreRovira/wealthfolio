@@ -44,6 +44,10 @@ pub struct ConvertInput {
     pub first_due: NaiveDate,
     /// Loan name; defaults to the charge's note.
     pub name: Option<String>,
+    /// The bank's instalment; the last one takes the remainder. Omitted, the
+    /// smallest cent amount that settles the charge in `months`.
+    #[serde(default)]
+    pub monthly: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -209,6 +213,13 @@ impl MsiService {
             .filter(|n| !n.trim().is_empty())
             .or_else(|| charge.notes.clone().filter(|n| !n.trim().is_empty()))
             .unwrap_or_else(|| format!("MSI {}", charge_date));
+        let loan = msi_loan_setup(
+            amount,
+            charge_date,
+            input.months,
+            input.first_due,
+            input.monthly,
+        )?;
 
         let created = self
             .alternative_assets
@@ -229,22 +240,7 @@ impl MsiService {
                     }
                 })),
                 linked_asset_id: None,
-                loan: Some(LoanSetup {
-                    original_amount: amount.to_f64(),
-                    origination_date: Some(charge_date),
-                    interest_rate: Some(0.0),
-                    schedule: Some(LoanSchedule {
-                        frequency: LoanFrequency::Monthly,
-                        interest_method: InterestMethod::default(),
-                        first_payment_date: Some(input.first_due),
-                        amortization_months: Some(input.months),
-                        last_payment_date: None,
-                        payment_amount: None,
-                        renewal_maturity: None,
-                        payment_account_id: None,
-                        escrow_amount: None,
-                    }),
-                }),
+                loan: Some(loan),
             })
             .await
             .map_err(|e| anyhow!(e.to_string()))?;
@@ -474,6 +470,47 @@ fn local_noon_utc(date: NaiveDate, timezone: &str) -> DateTime<Utc> {
         .unwrap_or_else(|| Utc.from_utc_datetime(&naive))
 }
 
+/// The zero-rate loan for an MSI plan. A typed instalment must settle the
+/// charge in exactly `months`: the last one is the only one that takes less.
+fn msi_loan_setup(
+    amount: Decimal,
+    charge_date: NaiveDate,
+    months: u32,
+    first_due: NaiveDate,
+    monthly: Option<f64>,
+) -> Result<LoanSetup> {
+    let payment = monthly
+        .map(|m| {
+            let m = Decimal::try_from(m)
+                .map_err(|_| refuse!("monthly instalment is not a number"))?
+                .round_dp(2);
+            let n = Decimal::from(months);
+            if m <= Decimal::ZERO || m * (n - Decimal::ONE) >= amount || m * n < amount {
+                return Err(refuse!(
+                    "monthly instalment must settle the charge in exactly {months} months"
+                ));
+            }
+            Ok(m.to_f64().unwrap_or(0.0))
+        })
+        .transpose()?;
+    Ok(LoanSetup {
+        original_amount: amount.to_f64(),
+        origination_date: Some(charge_date),
+        interest_rate: Some(0.0),
+        schedule: Some(LoanSchedule {
+            frequency: LoanFrequency::Monthly,
+            interest_method: InterestMethod::default(),
+            first_payment_date: Some(first_due),
+            amortization_months: Some(months),
+            last_payment_date: None,
+            payment_amount: payment,
+            renewal_maturity: None,
+            payment_account_id: None,
+            escrow_amount: None,
+        }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,5 +525,64 @@ mod tests {
             activity_date_in_user_timezone(utc, "America/Mexico_City"),
             d
         );
+    }
+
+    fn day(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    fn instalments(monthly: Option<f64>) -> Vec<f64> {
+        use wealthfolio_core::assets::loan::{
+            apply_loan_setup, calculate_loan, LoanCalculationRequest,
+        };
+        let setup = msi_loan_setup(
+            Decimal::from(1_000),
+            day("2026-01-10"),
+            3,
+            day("2026-02-10"),
+            monthly,
+        )
+        .unwrap();
+        let metadata = apply_loan_setup(&json!({}), &setup).unwrap();
+        calculate_loan(&LoanCalculationRequest {
+            metadata,
+            balances: Vec::new(),
+            as_of: day("2026-01-10"),
+            payments: Vec::new(),
+        })
+        .unwrap()
+        .rows
+        .iter()
+        .filter(|r| r.scheduled_payment)
+        .map(|r| r.payment)
+        .collect()
+    }
+
+    #[test]
+    fn a_typed_instalment_leaves_the_remainder_to_the_last_month() {
+        assert_eq!(instalments(Some(334.0)), vec![334.0, 334.0, 332.0]);
+    }
+
+    #[test]
+    fn without_an_instalment_the_engine_solves_one() {
+        assert_eq!(instalments(None), vec![333.34, 333.34, 333.32]);
+    }
+
+    #[test]
+    fn an_instalment_that_does_not_settle_in_the_months_is_refused() {
+        let setup = |m: f64| {
+            msi_loan_setup(
+                Decimal::from(1_000),
+                day("2026-01-10"),
+                3,
+                day("2026-02-10"),
+                Some(m),
+            )
+        };
+        assert!(setup(333.0).is_err()); // leaves a balance after 3 months
+        assert!(setup(500.0).is_err()); // settles in 2 months
+        assert!(setup(0.0).is_err());
+        assert!(setup(333.34).is_ok());
+        assert!(setup(499.99).is_ok());
     }
 }

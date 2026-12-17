@@ -266,6 +266,7 @@
     "noCharges": "最近 120 天沒有未轉換的信用卡消費。",
     "months": "期數",
     "firstDue": "首期到期",
+    "monthly": "每期金額",
     "name": "名稱",
     "preview": "{{months}} 期，每期",
     "convert": "轉換",

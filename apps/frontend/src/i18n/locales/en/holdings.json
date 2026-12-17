@@ -266,6 +266,7 @@
     "noCharges": "No unconverted card charges in the last 120 days.",
     "months": "Months",
     "firstDue": "First instalment",
+    "monthly": "Monthly instalment",
     "name": "Name",
     "preview": "{{months}} instalments of",
     "convert": "Convert",
