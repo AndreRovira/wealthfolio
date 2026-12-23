@@ -333,6 +333,23 @@ describe("SheetScreen search list on touch", () => {
     expect(picker).toHaveFocus();
   });
 
+  // Closing the keyboard mid-tap moves the rows, and the tap landed on the row above.
+  it("keeps the keyboard up while a tap's finger drifts, and puts it away on a swipe", async () => {
+    const user = userEvent.setup();
+    render(<SearchList focusSearch />);
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    const picker = await screen.findByRole("dialog", { name: "Select account" });
+    const search = within(picker).getByPlaceholderText("Search");
+    const row = within(picker).getByRole("option", { name: "Visa" });
+
+    fireEvent.pointerDown(row, { pointerType: "touch", clientX: 100, clientY: 200 });
+    fireEvent.pointerMove(row, { pointerType: "touch", clientX: 103, clientY: 205 });
+    expect(search).toHaveFocus();
+
+    fireEvent.pointerMove(row, { pointerType: "touch", clientX: 103, clientY: 230 });
+    expect(picker).toHaveFocus();
+  });
+
   it("leaves the search focused when a mouse moves over the rows", async () => {
     const user = userEvent.setup();
     render(<SearchList focusSearch />);

@@ -18,6 +18,9 @@ const SheetNavigationContext = React.createContext<SheetNavigationContextValue |
 /** How tall a screen opened from a short sheet gets, so its list has room. */
 const SCREEN_MIN_HEIGHT = "min(36rem, 85dvh)";
 
+/** How far a finger may drift during a tap before it counts as a swipe. */
+const TAP_SLOP_PX = 10;
+
 /**
  * Lets a field's picker open as a screen inside the same sheet, with a back
  * button, instead of a second sheet on top. SheetContent provides it on phones.
@@ -102,6 +105,7 @@ function SheetScreen({ open, onOpenChange, title, children, className, initialFo
   const { t } = useTranslation();
   const titleId = React.useId();
   const screenRef = React.useRef<HTMLDivElement>(null);
+  const touchStart = React.useRef<{ x: number; y: number } | null>(null);
 
   React.useLayoutEffect(() => {
     if (!open || !navigation) return;
@@ -156,12 +160,25 @@ function SheetScreen({ open, onOpenChange, title, children, className, initialFo
       // Fork: swiping a list puts the keyboard away, and never brings it up. cmdk
       // focuses its search whenever the row under the finger changes while the search
       // or the list has focus, so focus moves to the screen before cmdk sees the move.
+      onPointerDownCapture={(event) => {
+        touchStart.current = event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : null;
+      }}
       onPointerMoveCapture={(event) => {
         const active = document.activeElement;
         if (event.pointerType !== "touch" || !active || event.target === active) return;
         // A screen opened from this one sends its moves here too; it handles its own.
         if (!event.currentTarget.contains(active)) return;
         if (!active.hasAttribute("cmdk-input") && !active.hasAttribute("cmdk-root")) return;
+        // A tap's finger drifts a little. Closing the keyboard then moves the rows
+        // under it, and the tap lands on the row above, so only a swipe closes it.
+        const start = touchStart.current;
+        if (
+          start &&
+          active.hasAttribute("cmdk-input") &&
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) < TAP_SLOP_PX
+        ) {
+          return;
+        }
         event.currentTarget.focus({ preventScroll: true });
       }}
       onKeyDown={(event) => {
