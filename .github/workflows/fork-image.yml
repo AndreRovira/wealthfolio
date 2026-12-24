@@ -12,7 +12,34 @@ permissions:
   packages: write
 
 jobs:
+  # The fork's own code and its seams with upstream; upstream's suite ran at its release.
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: "-C debuginfo=0"
+      CONNECT_API_URL: http://test.local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm type-check
+      - run: >-
+          pnpm --filter frontend exec vitest run
+          src/features/spending src/pages/account src/pages/holdings src/lib/trade-fees
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p wealthfolio-spending
+      - run: cargo test --locked -p wealthfolio-storage-sqlite --test category_merge --test loan_actions
+      - run: cargo test --locked -p wealthfolio-server --test fork_spending
+
   build:
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
