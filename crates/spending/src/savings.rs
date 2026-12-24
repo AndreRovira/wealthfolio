@@ -18,6 +18,7 @@ use wealthfolio_core::activities::{
 use wealthfolio_core::utils::time_utils::activity_date_in_user_timezone;
 
 use crate::activity_classification::{activity_abs_amount, classify_activity};
+use crate::error::refuse;
 use crate::settings::SpendingSettingsService;
 
 pub const PLAN_KEY: &str = "savingsPlanMonthly";
@@ -77,16 +78,15 @@ impl SavingsService {
     ) -> Result<SavingsSnapshot> {
         let today = activity_date_in_user_timezone(Utc::now(), timezone);
         let (year, month) = match period_key.as_deref() {
-            Some(key) => {
-                let (y, m) = key
-                    .split_once('-')
-                    .ok_or_else(|| anyhow!("period must be YYYY-MM"))?;
-                (y.parse::<i32>()?, m.parse::<u32>()?)
-            }
+            // A bad period is the caller's mistake: 400, not a server failure.
+            Some(key) => key
+                .split_once('-')
+                .and_then(|(y, m)| Some((y.parse::<i32>().ok()?, m.parse::<u32>().ok()?)))
+                .ok_or_else(|| refuse!("period must be YYYY-MM"))?,
             None => (today.year(), today.month()),
         };
-        let month_start =
-            NaiveDate::from_ymd_opt(year, month, 1).ok_or_else(|| anyhow!("bad period"))?;
+        let month_start = NaiveDate::from_ymd_opt(year, month, 1)
+            .ok_or_else(|| refuse!("period must be YYYY-MM"))?;
         let month_end = if month == 12 {
             NaiveDate::from_ymd_opt(year + 1, 1, 1)
         } else {
@@ -101,7 +101,7 @@ impl SavingsService {
         let accounts = self
             .account_repo
             .list(None, Some(false), None)
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         let spending_ids: Vec<&str> = settings.account_ids.iter().map(String::as_str).collect();
         let destinations: Vec<_> = accounts
             .iter()
@@ -124,7 +124,7 @@ impl SavingsService {
             for activity in self
                 .activity_repo
                 .get_activities_by_account_ids_in_date_range(&dest_ids, start_utc, end_utc)
-                .map_err(|e| anyhow!(e.to_string()))?
+                .map_err(anyhow::Error::from)?
             {
                 let sign = match activity.effective_type() {
                     t if t == ACTIVITY_TYPE_TRANSFER_IN => Decimal::ONE,
@@ -172,11 +172,15 @@ impl SavingsService {
                     start_utc,
                     end_utc,
                 )
-                .map_err(|e| anyhow!(e.to_string()))?
+                .map_err(anyhow::Error::from)?
             {
                 let Some(account_type) = types.get(activity.account_id.as_str()) else {
                     continue;
                 };
+                // As the transfers above: a draft or void deposit is not income yet.
+                if !activity.is_posted() {
+                    continue;
+                }
                 let native = classify_activity(&activity, account_type)
                     .income_amount(activity_abs_amount(&activity));
                 if native == Decimal::ZERO {

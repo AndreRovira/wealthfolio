@@ -110,7 +110,7 @@ impl MsiService {
         let cards = self
             .account_repo
             .list(None, Some(false), None)
-            .map_err(|e| anyhow!(e.to_string()))?
+            .map_err(anyhow::Error::from)?
             .into_iter()
             .filter(|a| a.account_type == account_types::CREDIT_CARD)
             .collect::<Vec<_>>();
@@ -119,7 +119,7 @@ impl MsiService {
             let activities = self
                 .activity_service
                 .get_activities_by_account_id(&card.id)
-                .map_err(|e| anyhow!(e.to_string()))?;
+                .map_err(anyhow::Error::from)?;
             let converted: Vec<String> = activities
                 .iter()
                 .filter_map(|a| {
@@ -164,11 +164,11 @@ impl MsiService {
         let charge = self
             .activity_service
             .get_activity(&input.activity_id)
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         let card = self
             .account_repo
             .get_by_id(&charge.account_id)
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         if card.account_type != account_types::CREDIT_CARD {
             return Err(refuse!("only credit card charges can be converted to MSI"));
         }
@@ -183,7 +183,7 @@ impl MsiService {
         let already_converted = self
             .activity_service
             .get_activities_by_account_id(&card.id)
-            .map_err(|e| anyhow!(e.to_string()))?
+            .map_err(anyhow::Error::from)?
             .iter()
             .any(|a| {
                 msi_meta(a)
@@ -227,7 +227,7 @@ impl MsiService {
         let unfinished = self
             .alternative_assets
             .get_alternative_holdings()
-            .map_err(|e| anyhow!(e.to_string()))?
+            .map_err(anyhow::Error::from)?
             .into_iter()
             .find(|h| h.kind == AssetKind::Liability && loan_charge_id(h) == Some(&charge.id))
             .map(|h| h.id);
@@ -255,7 +255,7 @@ impl MsiService {
                         loan: Some(loan),
                     })
                     .await
-                    .map_err(|e| anyhow!(e.to_string()))?
+                    .map_err(anyhow::Error::from)?
                     .asset_id
             }
         };
@@ -293,7 +293,7 @@ impl MsiService {
         let holdings = self
             .alternative_assets
             .get_alternative_holdings()
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         for holding in holdings.iter().filter(|h| h.kind == AssetKind::Liability) {
             // One loan that cannot post (a voided instalment, an archived card,
             // a bad `postFrom`) must not hold back the loans after it.
@@ -329,7 +329,7 @@ impl MsiService {
         let instalments = self
             .alternative_assets
             .get_loan_instalments(&holding.id, as_of)
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         let total = holding
             .metadata
             .as_ref()
@@ -345,7 +345,7 @@ impl MsiService {
         let paid: Vec<NaiveDate> = self
             .alternative_assets
             .get_loan_payments(&holding.id)
-            .map_err(|e| anyhow!(e.to_string()))?
+            .map_err(anyhow::Error::from)?
             .into_iter()
             .filter_map(|p| match p.applies_to {
                 Some(PaymentTarget::Instalment(d)) => Some(d),
@@ -357,7 +357,7 @@ impl MsiService {
         let posted_already: HashMap<String, String> = self
             .activity_service
             .get_activities_by_account_id(&card_id)
-            .map_err(|e| anyhow!(e.to_string()))?
+            .map_err(anyhow::Error::from)?
             .iter()
             .filter_map(|a| {
                 let m = msi_meta(a)?;
@@ -377,7 +377,7 @@ impl MsiService {
                 continue;
             }
             let amount = Decimal::try_from(instalment.scheduled)
-                .map_err(|e| anyhow!(e.to_string()))?
+                .map_err(anyhow::Error::from)?
                 .round_dp(2);
             let when = local_noon_utc(instalment.due_date, timezone);
             let activity_id = match posted_already.get(&instalment.due_date.to_string()) {
@@ -412,7 +412,7 @@ impl MsiService {
                     },
                 )
                 .await
-                .map_err(|e| anyhow!(e.to_string()))?;
+                .map_err(anyhow::Error::from)?;
             posted.push(PostedInstalment {
                 loan_id: holding.id.clone(),
                 loan_name: holding.name.clone(),
@@ -469,7 +469,7 @@ impl MsiService {
                 import_run_id: None,
             })
             .await
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         self.assignments
             .assign_single(&activity.id, SPENDING_TAXONOMY, &category)
             .await?;

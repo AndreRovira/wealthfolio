@@ -215,6 +215,10 @@ impl EnvelopeService {
         require_name(&input.name)?;
         if input.archived == Some(true) {
             self.require_unused(id, currency, timezone).await?;
+            // As on delete: an archived pot is out of every total, so spend
+            // that kept landing in it would vanish from the budget.
+            self.replace_links(id, Vec::new(), currency, timezone)
+                .await?;
         }
         self.repo.update_envelope(id, input).await
     }
@@ -345,11 +349,39 @@ impl EnvelopeService {
     ) -> Result<Vec<EnvelopeEntry>> {
         self.repo.list_entries(envelope_id, from).await
     }
+    /// The pot exists: the envelope, and inside it the bill when one is named.
+    /// Without this a stale form writes money to a bill of another envelope,
+    /// where no bill row shows it.
+    async fn require_pot(&self, envelope_id: &str, bill_id: Option<&str>) -> Result<()> {
+        if !self
+            .repo
+            .list_envelopes()
+            .await?
+            .iter()
+            .any(|e| e.id == envelope_id)
+        {
+            return Err(refuse!("envelope {envelope_id} not found"));
+        }
+        if let Some(bill_id) = bill_id {
+            if !self
+                .repo
+                .list_bills()
+                .await?
+                .iter()
+                .any(|b| b.id == bill_id && b.envelope_id == envelope_id)
+            {
+                return Err(refuse!("bill {bill_id} is not in envelope {envelope_id}"));
+            }
+        }
+        Ok(())
+    }
     pub async fn add_entry(&self, input: EntryInput) -> Result<EnvelopeEntry> {
         if input.kind == EnvelopeEntryKind::Move {
             return Err(refuse!("use move_money for moves"));
         }
         require_amount(input.amount)?;
+        self.require_pot(&input.envelope_id, input.bill_id.as_deref())
+            .await?;
         let rows = self
             .repo
             .insert_entries(vec![NewEnvelopeEntry {
@@ -376,6 +408,10 @@ impl EnvelopeService {
         {
             return Err(refuse!("source and destination are the same pot"));
         }
+        self.require_pot(&input.from_envelope_id, input.from_bill_id.as_deref())
+            .await?;
+        self.require_pot(&input.to_envelope_id, input.to_bill_id.as_deref())
+            .await?;
         let move_id = Some(Uuid::new_v4().to_string());
         let leg = |envelope_id: String, bill_id: Option<String>, amount: f64| NewEnvelopeEntry {
             envelope_id,
@@ -542,32 +578,13 @@ impl EnvelopeService {
         let existing = self
             .activity_service
             .get_activity(activity_id)
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         if let Some(ActivityEnvelope {
             envelope_id: Some(envelope_id),
             bill_id,
         }) = &input.envelope
         {
-            if !self
-                .repo
-                .list_envelopes()
-                .await?
-                .iter()
-                .any(|e| &e.id == envelope_id)
-            {
-                return Err(refuse!("envelope {envelope_id} not found"));
-            }
-            if let Some(bill_id) = bill_id {
-                if !self
-                    .repo
-                    .list_bills()
-                    .await?
-                    .iter()
-                    .any(|b| &b.id == bill_id && &b.envelope_id == envelope_id)
-                {
-                    return Err(refuse!("bill {bill_id} is not in envelope {envelope_id}"));
-                }
-            }
+            self.require_pot(envelope_id, bill_id.as_deref()).await?;
         }
         // The patch merges into the stored metadata; `null` keeps the key with
         // no value, which the snapshot reads as "follow the category".
@@ -601,7 +618,7 @@ impl EnvelopeService {
                 metadata: Some(patch),
             })
             .await
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
         Ok(())
     }
 
@@ -648,8 +665,9 @@ impl EnvelopeService {
         Ok(snapshot)
     }
 
-    /// Remove the funding of deposits that were deleted since: money that
-    /// never came. True when something was removed.
+    /// Remove the funding of deposits that were deleted, voided or turned
+    /// back into drafts since: money that never came. True when something
+    /// was removed.
     async fn drop_orphan_funding(&self) -> Result<bool> {
         let _funding = self.funding.lock().await;
         let entries = self.repo.list_entries(None, None).await?;
@@ -659,23 +677,31 @@ impl EnvelopeService {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
+        // Whether each listed deposit still counts: the snapshot reads posted
+        // activities only, so an unposted one is not offered for funding again.
         let listed = self
             .activity_repo
             .get_activities_by_ids(&ids)
-            .map_err(|e| anyhow!(e.to_string()))?
+            .map_err(anyhow::Error::from)?
             .into_iter()
-            .map(|a| a.id)
-            .collect::<HashSet<_>>();
+            .map(|a| {
+                let posted = a.is_posted();
+                (a.id, posted)
+            })
+            .collect::<HashMap<_, _>>();
         let mut dropped = false;
-        for id in ids.iter().filter(|id| !listed.contains(*id)) {
-            // The list leaves out archived accounts, so ask for the row itself.
-            // ponytail: told apart from a failed lookup by the repository's
-            // message; give the repository an `exists` if that ever changes.
-            let gone = matches!(
-                self.activity_repo.get_activity(id),
-                Err(wealthfolio_core::Error::Activity(ActivityError::NotFound(m)))
-                    if m == "Record not found"
-            );
+        for id in &ids {
+            let gone = match listed.get(id) {
+                Some(posted) => !posted,
+                // The list leaves out archived accounts, so ask for the row itself.
+                // ponytail: told apart from a failed lookup by the repository's
+                // message; give the repository an `exists` if that ever changes.
+                None => matches!(
+                    self.activity_repo.get_activity(id),
+                    Err(wealthfolio_core::Error::Activity(ActivityError::NotFound(m)))
+                        if m == "Record not found"
+                ),
+            };
             if !gone {
                 continue;
             }
@@ -1138,13 +1164,20 @@ impl EnvelopeService {
                 quality,
             ));
         }
+        // Archived accounts too: what a closed card spent still left its pot,
+        // and the funding that paid for it stays in the ledger.
         let accounts = self
             .account_repo
-            .list(None, Some(false), Some(&settings.account_ids))
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .list(None, None, Some(&settings.account_ids))
+            .map_err(anyhow::Error::from)?;
         let accounts = accounts
             .into_iter()
             .filter(|a| account_supports_purpose(&a.account_type, AccountPurpose::Spending))
+            .collect::<Vec<_>>();
+        let archived_ids = accounts
+            .iter()
+            .filter(|a| a.is_archived)
+            .map(|a| a.id.clone())
             .collect::<Vec<_>>();
         // Every spending account tells whether a transfer stayed among them,
         // excluded ones included.
@@ -1178,10 +1211,21 @@ impl EnvelopeService {
                 .and_hms_opt(23, 59, 59)
                 .ok_or_else(|| anyhow!("bad as_of date"))?,
         );
-        let activities = self
+        let mut activities = self
             .activity_repo
             .get_activities_by_account_ids_in_date_range(&context_ids, start_utc, end_utc)
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .map_err(anyhow::Error::from)?;
+        // The range read leaves archived accounts out.
+        if !archived_ids.is_empty() {
+            activities.extend(
+                self.activity_repo
+                    .get_activities_by_account_ids_including_archived(&archived_ids)
+                    .map_err(anyhow::Error::from)?
+                    .into_iter()
+                    .filter(|a| a.activity_date >= start_utc && a.activity_date <= end_utc),
+            );
+            activities.sort_by_key(|a| a.activity_date);
+        }
         // ponytail: both legs of a transfer are looked for inside the envelope
         // window only; read the whole history if a transfer ever straddles its start.
         let transfer_groups =

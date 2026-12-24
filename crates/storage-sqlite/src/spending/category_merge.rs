@@ -1,5 +1,6 @@
 //! One reviewed writer transaction for category merges, including projection.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -181,20 +182,39 @@ impl CategoryMergeRepositoryTrait for CategoryMergeRepository {
     async fn commit(&self, request: CategoryMergeCommit) -> anyhow::Result<()> {
         // Fork: the merge does not move envelope links, so a linked category would
         // leave a link to nothing and its past spend would drop out of its pot.
+        // A category also feeds the pot of its nearest linked parent: merged into
+        // one that feeds another pot, its past spend would change pots unseen.
         {
             use crate::schema::envelope_category_links::dsl as links;
-            use diesel::dsl::exists;
+            use crate::schema::taxonomy_categories::dsl as categories;
             let mut conn = crate::db::get_connection(&self.pool)?;
-            let linked: bool = diesel::select(exists(
-                links::envelope_category_links.filter(links::category_id.eq(&request.category_id)),
-            ))
-            .get_result(&mut conn)?;
-            if linked {
-                return Err(anyhow::Error::new(
+            let linked: HashMap<String, (String, Option<String>)> = links::envelope_category_links
+                .select((links::category_id, (links::envelope_id, links::bill_id)))
+                .load::<(String, (String, Option<String>))>(&mut conn)?
+                .into_iter()
+                .collect();
+            let parents: HashMap<String, Option<String>> = categories::taxonomy_categories
+                .filter(categories::taxonomy_id.eq(&request.taxonomy_id))
+                .select((categories::id, categories::parent_id))
+                .load::<(String, Option<String>)>(&mut conn)?
+                .into_iter()
+                .collect();
+            let refuse = |message: &str| {
+                Err(anyhow::Error::new(
                     wealthfolio_spending::error::SpendingError::Refused {
-                        message: "Unlink this category from its envelope before merging it".into(),
+                        message: message.into(),
                     },
-                ));
+                ))
+            };
+            if linked.contains_key(&request.category_id) {
+                return refuse("Unlink this category from its envelope before merging it");
+            }
+            if envelope_pot(&request.category_id, &linked, &parents)
+                != envelope_pot(&request.destination_id, &linked, &parents)
+            {
+                return refuse(
+                    "These categories feed different envelopes: link both to the same one before merging",
+                );
             }
         }
         self.writer
@@ -928,4 +948,22 @@ fn normalized_exclusions(conn: &mut SqliteConnection, value: &str) -> Result<Opt
     serde_json::to_string(&normalized)
         .map(Some)
         .map_err(|e| invalid(e.to_string()))
+}
+
+/// The envelope pot a category's spend goes to: its own link, or its nearest
+/// linked parent's, as the envelope snapshot resolves it.
+fn envelope_pot<'a>(
+    category_id: &str,
+    linked: &'a HashMap<String, (String, Option<String>)>,
+    parents: &HashMap<String, Option<String>>,
+) -> Option<&'a (String, Option<String>)> {
+    let mut current = Some(category_id);
+    for _ in 0..32 {
+        let id = current?;
+        if let Some(pot) = linked.get(id) {
+            return Some(pot);
+        }
+        current = parents.get(id).and_then(|parent| parent.as_deref());
+    }
+    None
 }

@@ -393,6 +393,32 @@ async fn a_category_linked_to_an_envelope_is_not_merged() {
 }
 
 #[tokio::test]
+async fn a_category_is_not_merged_into_one_that_feeds_another_envelope() {
+    let f = Fixture::new().await;
+    let now = "2026-11-18T00:00:00Z";
+    // The source feeds the pot of its parent; the destination feeds none.
+    f.seed(&format!(
+        "INSERT INTO envelopes (id,name,start_date,created_at,updated_at) VALUES ('env','Pot','2026-11-01','{now}','{now}');
+         INSERT INTO envelope_category_links (category_id,envelope_id,created_at) VALUES ('cat_food','env','{now}');
+         UPDATE taxonomy_categories SET parent_id='cat_food' WHERE id='{SOURCE}';"
+    ));
+    let commit = f.prepared().await;
+    let error = f.service.commit(commit).await.unwrap_err();
+    assert!(matches!(
+        error.downcast_ref::<wealthfolio_spending::error::SpendingError>(),
+        Some(wealthfolio_spending::error::SpendingError::Refused { .. })
+    ));
+    assert!(f.taxonomy.get_category(TAXONOMY, SOURCE).unwrap().is_some());
+
+    // Under the same parent both feed the same pot, and the merge goes through.
+    f.seed(&format!(
+        "UPDATE taxonomy_categories SET parent_id='cat_food' WHERE id='{DESTINATION}'"
+    ));
+    f.merge(SOURCE, DESTINATION).await;
+    assert!(f.taxonomy.get_category(TAXONOMY, SOURCE).unwrap().is_none());
+}
+
+#[tokio::test]
 async fn snapshot_roundtrip_preserves_redirects_and_does_not_restore_merged_seed_categories() {
     let source = Fixture::new().await;
     source.target("cat_other_expense", "default", "100").await;
