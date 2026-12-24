@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -113,6 +113,21 @@ export function QuickEventPopover({
   const handleClear = () => {
     onClear?.();
     setOpen(false);
+  };
+
+  // Typing on the closed trigger opens the list with that text as the search,
+  // as the category and payee fields do.
+  const openFromKey = (e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowDown" && !open) {
+      e.preventDefault();
+      setOpen(true);
+    } else if (e.key.length === 1 && e.key !== " ") {
+      // Keys that land before the search box takes focus still count.
+      e.preventDefault();
+      setSearch((prev) => (open ? prev + e.key : e.key));
+      setOpen(true);
+    }
   };
 
   const commandContent = (
@@ -241,7 +256,7 @@ export function QuickEventPopover({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={trigger} />
+      <PopoverTrigger render={trigger} onKeyDown={openFromKey} />
       <PopoverContent className="w-70 p-0" align={align}>
         {commandContent}
       </PopoverContent>

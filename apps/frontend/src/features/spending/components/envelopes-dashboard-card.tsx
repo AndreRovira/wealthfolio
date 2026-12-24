@@ -17,6 +17,15 @@ function monthEnd(monthKey: string) {
   return `${monthKey}-${String(last).padStart(2, "0")}`;
 }
 
+/**
+ * What a full bar stands for: the money the envelopes hold, or the largest
+ * overdraft when that is more.
+ */
+export function barScale(balances: number[]) {
+  const held = balances.reduce((sum, balance) => sum + Math.max(0, balance), 0);
+  return Math.max(held, ...balances.map((balance) => -balance));
+}
+
 /** Envelope balances and the bills coming due, in place of the monthly budget. */
 export function EnvelopesDashboardCard({
   monthKey,
@@ -51,6 +60,7 @@ export function EnvelopesDashboardCard({
   }
 
   const currency = data.currency;
+  const scale = barScale(data.envelopes.map((e) => e.balance));
   const dueSoon = data.envelopes
     .flatMap((e) =>
       e.bills.map((b) => ({
@@ -116,13 +126,14 @@ export function EnvelopesDashboardCard({
                     </span>
                   </span>
                 </div>
-                {target > 0 && (
+                {/* Its share of the money held; red only when overdrawn. */}
+                {scale > 0 && (
                   <div className="bg-muted/40 mt-1 h-1.5 overflow-hidden rounded-full">
                     <div
                       className="h-full rounded-full"
                       style={{
-                        width: `${Math.min(100, (e.spentThisPeriod / target) * 100)}%`,
-                        backgroundColor: e.spentThisPeriod > target ? "var(--destructive)" : accent,
+                        width: `${(Math.abs(e.balance) / scale) * 100}%`,
+                        backgroundColor: negative ? "var(--destructive)" : accent,
                       }}
                     />
                   </div>
