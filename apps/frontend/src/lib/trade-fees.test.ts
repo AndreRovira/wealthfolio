@@ -5,7 +5,7 @@ import { setTradeFeesInMeta, tradeFees, tradeFeesFromMeta } from "./trade-fees";
 describe("trade fees", () => {
   it("charges the fee and the tax as the brokers bill them", () => {
     const rates = { feePercent: 0.25, taxPercent: 16 };
-    // Traded value, fee and tax from real Actinver and GBM confirmations.
+    // Traded value, fee and tax as brokers bill them.
     const billed = [
       [18 * 3298.68, 148.44, 23.75],
       [58584.9, 146.46, 23.44],
