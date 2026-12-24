@@ -1481,8 +1481,6 @@
     "color": "Color",
     "startDate": "Counts spend from",
     "openingBalance": "Opening balance",
-    "allowNegative": "Allow negative balance",
-    "allowNegativeDesc": "For pots you overdraw on purpose, like Investment.",
     "amount": "Amount",
     "date": "Date",
     "kind": "Kind",

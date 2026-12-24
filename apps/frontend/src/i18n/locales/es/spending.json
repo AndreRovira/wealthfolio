@@ -1574,8 +1574,6 @@
     "color": "Color",
     "startDate": "Cuenta gasto desde",
     "openingBalance": "Saldo inicial",
-    "allowNegative": "Permitir saldo negativo",
-    "allowNegativeDesc": "Para apartados que sobregiras a propósito, como Inversión.",
     "amount": "Monto",
     "date": "Fecha",
     "kind": "Tipo",

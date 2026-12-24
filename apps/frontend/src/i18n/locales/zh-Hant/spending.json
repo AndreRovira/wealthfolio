@@ -1481,8 +1481,6 @@
     "color": "顏色",
     "startDate": "自此日起計算支出",
     "openingBalance": "期初餘額",
-    "allowNegative": "允許負餘額",
-    "allowNegativeDesc": "用於刻意透支的資金池，例如投資。",
     "amount": "金額",
     "date": "日期",
     "kind": "種類",

@@ -11,7 +11,6 @@ import {
   Input,
   ResponsiveSelect,
 } from "@wealthfolio/ui";
-import { Switch } from "@wealthfolio/ui/components/ui/switch";
 import { useTaxonomy } from "@/hooks/use-taxonomies";
 import type { TaxonomyCategory } from "@/lib/types";
 import { useEnvelopeMutations } from "../../hooks/use-envelopes";
@@ -49,11 +48,10 @@ export function EnvelopeDialog({
   const [name, setName] = useState(e?.name ?? "");
   const [color, setColor] = useState(e?.color ?? DEFAULT_COLOR);
   const [startDate, setStartDate] = useState(e?.startDate ?? today());
-  const [allowNegative, setAllowNegative] = useState(e?.allowNegative ?? false);
   const [opening, setOpening] = useState("");
 
   const save = async () => {
-    const input = { name, color, startDate, allowNegative, icon: e?.icon };
+    const input = { name, color, startDate, icon: e?.icon };
     if (e) {
       await m.updateEnvelope.mutateAsync({ id: e.id, input });
     } else {
@@ -111,15 +109,6 @@ export function EnvelopeDialog({
               />
             </Field>
           )}
-          <label className="flex items-center justify-between gap-3 text-xs">
-            <span>
-              <span className="text-foreground block">{t("spending:envelopes.allowNegative")}</span>
-              <span className="text-muted-foreground">
-                {t("spending:envelopes.allowNegativeDesc")}
-              </span>
-            </span>
-            <Switch checked={allowNegative} onCheckedChange={setAllowNegative} />
-          </label>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
