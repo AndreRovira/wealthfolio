@@ -1,7 +1,10 @@
+import { isValuationComplete } from "@/lib/valuation";
 import { useNetWorth, useNetWorthHistory } from "@/hooks/use-alternative-assets";
 import { usePortfolioAllocations } from "@/hooks/use-portfolio-allocations";
 import { getNetWorthCategoryLabel } from "@/lib/net-worth-category-label";
 import { useSettingsContext } from "@/lib/settings-provider";
+import { localizeAllocation } from "@/lib/taxonomy-labels";
+import type { AccountScope } from "@/lib/types";
 import { formatDateISO, parseLocalDate } from "@/lib/utils";
 import Balance from "@/pages/dashboard/balance";
 import { AllocationDetailSheet } from "@/pages/holdings/components/allocation-detail-sheet";
@@ -15,7 +18,7 @@ import {
   useNumberFormatting,
   type TimePeriod,
 } from "@wealthfolio/ui";
-import { SpendingDatePicker } from "@/features/spending/components/spending-date-picker";
+import { DatePeriodPicker } from "@/features/spending/components/date-period-picker";
 import { PeriodNavigation } from "@/features/spending/components/period-navigation";
 import { useDashboardPeriod } from "@/pages/dashboard/use-dashboard-period";
 import { yearRange } from "@/features/spending/lib/year-period";
@@ -147,6 +150,16 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
 
   const parsedHistory = useMemo(() => parseHistory(historyData), [historyData]);
   const longHistory = useMemo(() => parseHistory(longHistoryData), [longHistoryData]);
+  const hasIncompleteValuation =
+    !isValuationComplete(netWorthData?.valueStatus) ||
+    (historyData?.some((point) => !isValuationComplete(point.valueStatus)) ?? false);
+  const missingFx = useMemo(
+    () => [
+      ...(netWorthData?.missingFx ?? []),
+      ...(historyData?.flatMap((point) => point.missingFx ?? []) ?? []),
+    ],
+    [netWorthData?.missingFx, historyData],
+  );
 
   const velocity = useMemo(() => computeVelocity(parsedHistory), [parsedHistory]);
   const trailingYearMonthly = useMemo(() => {
@@ -195,10 +208,32 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
   // Breakdown row → detail drawer. Investments open the existing asset-class
   // allocation sheet; every other row opens the category detail sheet.
   const [selected, setSelected] = useState<SelectedCategory | null>(null);
-  const { allocations } = usePortfolioAllocations({ type: "all" });
+  // The account the investments drawer is for, kept while the drawer closes.
+  const [investmentAccount, setInvestmentAccount] = useState<{ id: string; name: string }>();
+  const investmentAccountId = investmentAccount?.id;
+  const investmentScope = useMemo<AccountScope>(
+    () =>
+      investmentAccountId ? { type: "account", accountId: investmentAccountId } : { type: "all" },
+    [investmentAccountId],
+  );
+  const {
+    allocations,
+    isLoading: allocationsLoading,
+    isError: allocationsFailed,
+    refetch: refetchAllocations,
+  } = usePortfolioAllocations(investmentScope);
+  const handleSelect = (next: SelectedCategory) => {
+    if (next.isInvestment) {
+      setInvestmentAccount(next.accountId ? { id: next.accountId, name: next.name } : undefined);
+    }
+    setSelected(next);
+  };
   const investmentsAlloc = useMemo(
-    () => investmentAllocation(allocations?.assetClasses),
-    [allocations],
+    () =>
+      investmentAllocation(
+        allocations?.assetClasses && localizeAllocation(t, allocations.assetClasses),
+      ),
+    [allocations, t],
   );
   const investmentSheetOpen = !!selected && selected.isInvestment;
   const categorySheetOpen = !!selected && !selected.isInvestment;
@@ -249,6 +284,9 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
               )}
               <Balance
                 isLoading={isLoading}
+                isUnavailable={
+                  !!netWorthData?.valueStatus && netWorthData.valueStatus !== "complete"
+                }
                 targetValue={parsedData?.netWorth ?? 0}
                 currency={currency}
                 displayCurrency={true}
@@ -266,6 +304,10 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
                   <div className="border-secondary my-1 border-e pe-2" />
                   <Skeleton className="h-4 w-16" />
                 </div>
+              ) : parsedHistory.length < 2 ? (
+                <span className="text-muted-foreground text-sm">
+                  {t("performance:not_available")}
+                </span>
               ) : (
                 <>
                   <GainAmount
@@ -333,7 +375,8 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
               </p>
             </div>
           )}
-          {historyData && historyData.length > 0 && (
+          {/* A custom period without data still needs the way back to a preset. */}
+          {(!!historyData?.length || periodCode === null) && (
             <div className="flex w-full justify-center">
               <div className="pointer-events-auto relative z-20 flex w-full max-w-screen-sm min-w-0 items-center justify-center gap-1.5 pe-4 sm:max-w-screen-md md:max-w-2xl md:pe-0 lg:max-w-3xl">
                 <IntervalSelector
@@ -342,7 +385,7 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
                   isLoading={isHistoryLoading}
                   value={period.selectedPreset}
                 />
-                <SpendingDatePicker
+                <DatePeriodPicker
                   customMonth={period.customMonth}
                   customRange={period.customRange}
                   customYear={period.customYear}
@@ -362,65 +405,76 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
 
         {/* Content section */}
         <div className="grow px-4 pt-14 pb-[var(--mobile-nav-total-offset)] md:px-6 md:pt-12 md:pb-6 lg:px-10 lg:pt-14 lg:pb-8">
-          {children ?? (
-            <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-12">
-              {/* Left column: Breakdown */}
-              <div className="lg:col-span-2">
-                {isLoading || isHistoryLoading ? (
-                  <DashboardCard title={t("insights:networth.breakdown")}>
-                    <div className="space-y-4">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <div key={i} className="flex items-center justify-between">
-                          <Skeleton className="h-4 w-32" />
-                          <Skeleton className="h-4 w-24" />
-                        </div>
-                      ))}
-                    </div>
-                  </DashboardCard>
-                ) : parsedData ? (
-                  <BreakdownTable
-                    data={parsedData}
-                    history={parsedHistory}
-                    currency={currency}
-                    periodLabel={periodLabel}
-                    onSelect={setSelected}
-                  />
-                ) : (
-                  <div
-                    className="border-warning-subtle-border rounded-xl border p-6 text-center md:p-8"
-                    style={{ backgroundColor: THEME_COLOR_LIGHT }}
-                  >
-                    <p className="text-sm">{t("insights:networth.no_assets_found")}</p>
-                    <Link
-                      to="/holdings"
-                      className="text-muted-foreground hover:text-foreground mt-2 inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline"
-                    >
-                      {t("insights:networth.add_first_asset")}
-                      <Icons.ChevronRight className="h-3 w-3 rtl:rotate-180" />
-                    </Link>
+          {/* Phones clip every grid sideways (globals.css), which cuts the cards' shadow. */}
+          {children}
+          <div
+            className={
+              children != null
+                ? "hidden"
+                : "grid grid-cols-1 gap-8 overflow-visible! lg:grid-cols-3 lg:gap-12"
+            }
+          >
+            {/* Left column: Breakdown */}
+            <div className="lg:col-span-2">
+              {isLoading || isHistoryLoading ? (
+                <DashboardCard title={t("insights:networth.breakdown")}>
+                  <div className="space-y-4">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <div key={i} className="flex items-center justify-between">
+                        <Skeleton className="h-4 w-32" />
+                        <Skeleton className="h-4 w-24" />
+                      </div>
+                    ))}
                   </div>
-                )}
-              </div>
-
-              {/* Right column: insight cards */}
-              <div className="space-y-6 lg:col-span-1">
-                {velocity && (
-                  <VelocityCard
-                    velocity={velocity}
-                    trailingYearMonthly={trailingYearMonthly}
-                    currency={currency}
-                    periodLabel={localizedPeriodLabel}
-                  />
-                )}
-
-                {momentum && (
-                  <MomentumCard momentum={momentum} currency={currency} periodLabel={periodLabel} />
-                )}
-
-                <NetWorthAttention staleAssets={netWorthData?.staleAssets ?? []} />
-              </div>
+                </DashboardCard>
+              ) : parsedData ? (
+                <BreakdownTable
+                  data={parsedData}
+                  history={parsedHistory}
+                  currency={currency}
+                  periodLabel={periodLabel}
+                  isIncomplete={!isValuationComplete(netWorthData?.valueStatus)}
+                  onSelect={handleSelect}
+                />
+              ) : (
+                <div
+                  className="border-warning-subtle-border rounded-xl border p-6 text-center md:p-8"
+                  style={{ backgroundColor: THEME_COLOR_LIGHT }}
+                >
+                  <p className="text-sm">{t("insights:networth.no_assets_found")}</p>
+                  <Link
+                    to="/holdings"
+                    className="text-muted-foreground hover:text-foreground mt-2 inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline"
+                  >
+                    {t("insights:networth.add_first_asset")}
+                    <Icons.ChevronRight className="h-3 w-3 rtl:rotate-180" />
+                  </Link>
+                </div>
+              )}
             </div>
-          )}
+
+            {/* Right column: insight cards */}
+            <div className="space-y-6 lg:col-span-1">
+              {velocity && (
+                <VelocityCard
+                  velocity={velocity}
+                  trailingYearMonthly={trailingYearMonthly}
+                  currency={currency}
+                  periodLabel={localizedPeriodLabel}
+                />
+              )}
+
+              {momentum && (
+                <MomentumCard momentum={momentum} currency={currency} periodLabel={periodLabel} />
+              )}
+
+              <NetWorthAttention
+                staleAssets={netWorthData?.staleAssets ?? []}
+                hasIncompleteValuation={hasIncompleteValuation}
+                missingFx={missingFx}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -432,7 +486,11 @@ export function NetWorthContent({ children }: { children?: ReactNode }) {
           if (!open) setSelected(null);
         }}
         allocation={investmentsAlloc}
-        accountFilter={{ type: "all" }}
+        accountFilter={investmentScope}
+        title={investmentAccount?.name}
+        isLoading={allocationsLoading}
+        isError={allocationsFailed}
+        onRetry={() => void refetchAllocations()}
         baseCurrency={currency}
       />
       <CategoryDetailSheet

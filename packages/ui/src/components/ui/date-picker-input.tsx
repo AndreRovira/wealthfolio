@@ -9,17 +9,17 @@ import {
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Icons } from "./icons";
+// Per-component entry points: the react-aria-components index loads every component.
+import { Button } from "react-aria-components/Button";
 import {
-  Button,
   DateValue,
-  Dialog,
-  Group,
-  I18nProvider,
-  Popover,
   DatePicker as RacDatePicker,
   DatePickerProps as RacDatePickerProps,
-  useLocale,
-} from "react-aria-components";
+} from "react-aria-components/DatePicker";
+import { Dialog } from "react-aria-components/Dialog";
+import { Group } from "react-aria-components/Group";
+import { I18nProvider, useLocale } from "react-aria-components/I18nProvider";
+import { Popover } from "react-aria-components/Popover";
 
 import { Calendar } from "./calendar-rac";
 import { DateInput } from "./datefield-rac";
@@ -111,11 +111,11 @@ export function DatePickerInput({
   ...props
 }: DatePickerInputProps) {
   const { t } = useTranslation();
-  const scopeProps = usePortalScopeProps();
   // Fork: English UI types dates day-first and 24h. en-MX still renders
   // month-first in Chrome, so pin en-GB whatever the region is.
   const { locale } = useLocale();
   const fieldLocale = locale.startsWith("en") ? "en-GB" : locale;
+  const scopeProps = usePortalScopeProps();
   const actualGranularity = React.useMemo(() => {
     if (enableTime) {
       return timeGranularity || "minute";
@@ -145,82 +145,80 @@ export function DatePickerInput({
   );
 
   const field = (
-    <I18nProvider locale={fieldLocale}>
-      <RacDatePicker
-        value={racValue}
-        onChange={handleRacChange}
-        isDisabled={disabled}
-        granularity={actualGranularity}
-        aria-label={t("ui:datePicker.dateLabel", "Date")}
-        className={cn(`*:not-first:mt-2`, className)}
-        {...props}
-      >
-        <Group
-          className={cn(
-            "dark:bg-input/30 border-input bg-input-bg h-input-height flex w-full flex-nowrap items-center whitespace-nowrap rounded-md border px-3 py-1 text-sm",
-            "has-[input:focus-visible]:outline-solid has-[input:focus-visible]:outline-ring has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 pointer-coarse:has-[input:focus-visible]:-outline-offset-2",
-            disabled && "cursor-not-allowed opacity-50",
-            appearance === "row" &&
-              "h-auto min-h-14 overflow-visible! rounded-none border-0 bg-transparent px-0 text-base dark:bg-transparent",
-          )}
-          data-testid={testId}
-        >
-          <DateInput
-            unstyled
-            className={cn(
-              "scrollbar-hide min-w-0 flex-1 overflow-x-auto border-none bg-transparent ring-0 outline-none focus:ring-0 focus-visible:ring-0 focus-visible:ring-offset-0",
-              appearance === "row" && "ms-auto flex-none [&_[data-type]]:px-0.5!",
-            )}
-          />
-          {inSheetNavigation ? (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => setCalendarScreenOpen(true)}
-              aria-haspopup="dialog"
-              aria-expanded={calendarScreenOpen}
-              aria-label={t("ui:datePicker.pick", "Pick a date")}
-              // A full touch target at the field's end.
-              className={cn(calendarButtonClassName, "-me-3 size-11 rounded-full")}
-            >
-              <Icons.CalendarIcon size={16} />
-            </button>
-          ) : (
-            <Button className={calendarButtonClassName} aria-label={t("ui:datePicker.pick", "Pick a date")}>
-              <Icons.CalendarIcon size={16} />
-            </Button>
-          )}
-        </Group>
-        {!inSheetNavigation && (
-          <Popover
-            {...scopeProps}
-            className="bg-background text-popover-foreground data-entering:animate-in data-exiting:animate-out data-entering:fade-in-0 data-exiting:fade-out-0 data-entering:zoom-in-95 data-exiting:zoom-out-95 data-[placement=bottom]:slide-in-from-top-2 data-[placement=left]:slide-in-from-right-2 data-[placement=right]:slide-in-from-left-2 data-[placement=top]:slide-in-from-bottom-2 z-50 rounded-lg border shadow-lg outline-hidden"
-            offset={4}
-            onOpenChange={(isOpen: boolean) => {
-              if (!isOpen && onInteractionEnd) {
-                onInteractionEnd();
-              }
-            }}
-          >
-            {/* `data-open` marks it as an open popup, as Base UI's are (React Aria
-              renders it only while open), so Back closes it first. */}
-            <Dialog
-              data-open=""
-              className="max-h-[inherit] overflow-auto p-2 outline-none"
-              style={{ pointerEvents: "auto" }}
-            >
-              <Calendar />
-            </Dialog>
-          </Popover>
+    <RacDatePicker
+      value={racValue}
+      onChange={handleRacChange}
+      isDisabled={disabled}
+      granularity={actualGranularity}
+      aria-label={t("ui:datePicker.dateLabel", "Date")}
+      className={cn(`*:not-first:mt-2`, className)}
+      {...props}
+    >
+      <Group
+        className={cn(
+          "dark:bg-input/30 border-input bg-input-bg h-input-height flex w-full flex-nowrap items-center whitespace-nowrap rounded-md border px-3 py-1 text-sm",
+          "has-[input:focus-visible]:outline-solid has-[input:focus-visible]:outline-ring has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 pointer-coarse:has-[input:focus-visible]:-outline-offset-2",
+          disabled && "cursor-not-allowed opacity-50",
+          appearance === "row" &&
+            "h-auto min-h-14 overflow-visible! rounded-none border-0 bg-transparent px-0 text-base dark:bg-transparent",
         )}
-      </RacDatePicker>
-    </I18nProvider>
+        data-testid={testId}
+      >
+        <DateInput
+          unstyled
+          className={cn(
+            "scrollbar-hide min-w-0 flex-1 overflow-x-auto border-none bg-transparent ring-0 outline-none focus:ring-0 focus-visible:ring-0 focus-visible:ring-offset-0",
+            appearance === "row" && "ms-auto flex-none [&_[data-type]]:px-0.5!",
+          )}
+        />
+        {inSheetNavigation ? (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setCalendarScreenOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={calendarScreenOpen}
+            aria-label={t("ui:datePicker.pick", "Pick a date")}
+            // A full touch target at the field's end.
+            className={cn(calendarButtonClassName, "-me-3 size-11 rounded-full")}
+          >
+            <Icons.CalendarIcon size={16} />
+          </button>
+        ) : (
+          <Button className={calendarButtonClassName} aria-label={t("ui:datePicker.pick", "Pick a date")}>
+            <Icons.CalendarIcon size={16} />
+          </Button>
+        )}
+      </Group>
+      {!inSheetNavigation && (
+        <Popover
+          {...scopeProps}
+          className="bg-background text-popover-foreground data-entering:animate-in data-exiting:animate-out data-entering:fade-in-0 data-exiting:fade-out-0 data-entering:zoom-in-95 data-exiting:zoom-out-95 data-[placement=bottom]:slide-in-from-top-2 data-[placement=left]:slide-in-from-right-2 data-[placement=right]:slide-in-from-left-2 data-[placement=top]:slide-in-from-bottom-2 z-50 rounded-lg border shadow-lg outline-hidden"
+          offset={4}
+          onOpenChange={(isOpen: boolean) => {
+            if (!isOpen && onInteractionEnd) {
+              onInteractionEnd();
+            }
+          }}
+        >
+          {/* `data-open` marks it as an open popup, as Base UI's are (React Aria
+              renders it only while open), so Back closes it first. */}
+          <Dialog
+            data-open=""
+            className="max-h-[inherit] overflow-auto p-2 outline-none"
+            style={{ pointerEvents: "auto" }}
+          >
+            <Calendar />
+          </Dialog>
+        </Popover>
+      )}
+    </RacDatePicker>
   );
 
-  if (!inSheetNavigation) return field;
+  if (!inSheetNavigation) return <I18nProvider locale={fieldLocale}>{field}</I18nProvider>;
 
   return (
-    <>
+    <I18nProvider locale={fieldLocale}>
       {field}
       <SheetCalendarScreen
         open={calendarScreenOpen}
@@ -233,7 +231,7 @@ export function DatePickerInput({
         enableTime={actualGranularity !== "day"}
         withSeconds={actualGranularity === "second"}
       />
-    </>
+    </I18nProvider>
   );
 }
 

@@ -10,7 +10,9 @@ import type {
   SymbolSearchResult,
 } from "@/lib/types";
 import type { DraftActivity } from "../context";
+import type { AssetPreviewError } from "./asset-preview-error";
 import { HoldingsFormat } from "../steps/holdings-mapping-step";
+import { hasNonZeroValue } from "./review-draft-utils";
 
 export function applyAssetResolution(
   drafts: DraftActivity[],
@@ -156,10 +158,12 @@ function buildImportAssetCandidateKeyFromDraft(draft: DraftActivity): string | u
 export function buildImportAssetCandidateFromDraft(
   draft: DraftActivity,
 ): ImportAssetCandidate | null {
-  if (!draft.symbol || !draft.activityType) {
+  const { activityType, subtype, symbol, quantity, unitPrice } = draft;
+  if (!symbol || !activityType) {
     return null;
   }
-  if (!shouldResolveImportAsset(draft.activityType, draft.subtype, draft.symbol)) {
+  const hasNonzeroQuantityOrPrice = hasNonZeroValue(quantity) || hasNonZeroValue(unitPrice);
+  if (!shouldResolveImportAsset(activityType, subtype, symbol, hasNonzeroQuantityOrPrice)) {
     return null;
   }
   if (!draft.accountId) {
@@ -178,7 +182,7 @@ export function buildImportAssetCandidateFromDraft(
   return {
     key: shouldUseStoredKey && storedKey ? storedKey : computedKey,
     accountId: draft.accountId,
-    symbol: draft.symbol,
+    symbol,
     currency: draftAssetResolutionCurrency(draft),
     instrumentType: draft.instrumentType,
     quoteCcy: draft.quoteCcy,
@@ -187,7 +191,35 @@ export function buildImportAssetCandidateFromDraft(
     isin: draft.isin,
     providerId: draft.providerId,
     providerSymbol: draft.providerSymbol,
+    name: draft.symbolName,
   };
+}
+
+export function getImportAssetCandidates(drafts: DraftActivity[]): ImportAssetCandidate[] {
+  const candidates = new Map<string, ImportAssetCandidate>();
+  for (const draft of drafts) {
+    const candidate = buildImportAssetCandidateFromDraft(draft);
+    if (candidate && !candidates.has(candidate.key)) candidates.set(candidate.key, candidate);
+  }
+  return [...candidates.values()];
+}
+
+/** Manual searches may merge two candidate rows onto one existing asset. */
+export function getUnreviewedAssetCandidates(
+  drafts: DraftActivity[],
+  items: ImportAssetPreviewItem[],
+): ImportAssetCandidate[] {
+  const checkedKeys = new Set(items.map((item) => item.key));
+  const existingIds = new Set(
+    items.filter((item) => item.status === "EXISTING_ASSET").map((item) => item.assetId),
+  );
+  for (const draft of drafts) {
+    if (draft.assetId && existingIds.has(draft.assetId)) {
+      const candidate = buildImportAssetCandidateFromDraft(draft);
+      if (candidate) checkedKeys.add(candidate.key);
+    }
+  }
+  return getImportAssetCandidates(drafts).filter((candidate) => !checkedKeys.has(candidate.key));
 }
 
 export function buildNewAssetFromSearchResult(
@@ -337,7 +369,7 @@ export interface AssetReviewProceedInput {
   parsedRowCount: number;
   draftActivities: DraftActivity[];
   isPreviewingAssets: boolean;
-  assetPreviewError: string | null;
+  assetPreviewError: AssetPreviewError | null;
   assetPreviewItems: ImportAssetPreviewItem[];
 }
 
@@ -376,6 +408,7 @@ export function canProceedFromAssetReviewStep({
 
   return (
     assetPreviewItems.length > 0 &&
+    getUnreviewedAssetCandidates(draftActivities, assetPreviewItems).length === 0 &&
     assetPreviewItems.every((item) => item.status !== "NEEDS_FIXING")
   );
 }

@@ -1,12 +1,13 @@
 import { ActivityEditCancelled } from "@/features/spending/components/activity-split-review-provider";
+import { logger } from "@/adapters";
 import { toast } from "sonner";
 import { ActivityType, InstrumentType } from "@/lib/constants";
 import type { ActivityDetails } from "@/lib/types";
-import { render as renderWithFormatting, screen, waitFor } from "@/test/render";
+import { render as renderWithFormatting, screen, waitFor, within } from "@/test/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { Activity, type ReactElement, type ReactNode, type RefObject } from "react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccountSelectOption } from "../../forms/fields";
 import { MobileActivityForm } from "../mobile-activity-form";
 
@@ -33,8 +34,30 @@ beforeAll(() => {
 });
 
 vi.mock("@wealthfolio/ui/components/ui/sheet", () => ({
-  Sheet: ({ children, open }: { children: ReactNode; open?: boolean }) =>
-    open ? <>{children}</> : null,
+  Sheet: ({
+    children,
+    open,
+    onOpenChange,
+  }: {
+    children: ReactNode;
+    open?: boolean;
+    onOpenChange?: (open: boolean, details?: { reason: string; cancel: () => void }) => void;
+  }) =>
+    open ? (
+      <>
+        <button type="button" onClick={() => onOpenChange?.(false)}>
+          Close sheet
+        </button>
+        {/* The sheet's Escape, which Android's Back sends. */}
+        <button
+          type="button"
+          onClick={() => onOpenChange?.(false, { reason: "escape-key", cancel: () => undefined })}
+        >
+          Escape sheet
+        </button>
+        {children}
+      </>
+    ) : null,
   SheetContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SheetDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
   SheetFooter: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
@@ -51,7 +74,9 @@ vi.mock("../mobile-details-step", async () => {
       activityType,
       isEditing,
       amountWasEdited,
+      typeField,
     }: {
+      typeField?: ReactNode;
       activityType?: string;
       isEditing?: boolean;
       amountWasEdited?: RefObject<boolean>;
@@ -65,7 +90,8 @@ vi.mock("../mobile-details-step", async () => {
           data-fee={String(form.getValues("fee"))}
           data-tax={String(form.getValues("tax"))}
         >
-          {activityType ?? "no-type"}
+          <span data-testid="details-type">{activityType ?? "no-type"}</span>
+          {typeField}
           <input aria-label="Record notes" {...form.register("comment")} />
           <button
             type="button"
@@ -79,6 +105,33 @@ vi.mock("../mobile-details-step", async () => {
           >
             Clear fee
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              form.setValue("feeLines", [], { shouldDirty: true });
+              form.setValue("taxLines", [], { shouldDirty: true });
+            }}
+          >
+            Remove fee and tax lines
+          </button>
+          {[false, true].map((unfinished) => (
+            <button
+              key={String(unfinished)}
+              type="button"
+              onClick={() => {
+                form.setValue("fee", 5, { shouldDirty: true });
+                form.setValue("feeLines", [{ label: unfinished ? "" : "Commission", amount: 5 }], {
+                  shouldDirty: true,
+                });
+                form.setValue("tax", 2, { shouldDirty: true });
+                form.setValue("taxLines", [{ label: "Stamp duty", amount: 2 }], {
+                  shouldDirty: true,
+                });
+              }}
+            >
+              {unfinished ? "Enter an unfinished fee line" : "Enter fee and tax lines"}
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => {
@@ -139,21 +192,44 @@ vi.mock("../../activity-form", () => ({
   ActivityForm: ({
     activity,
     hidePicker,
+    allowedTypes,
+    phoneTypeChange,
   }: {
     activity?: Partial<ActivityDetails>;
     hidePicker?: boolean;
+    allowedTypes?: readonly string[];
+    phoneTypeChange?: { type: string; onKeep: () => void };
   }) => (
     <div
       data-testid="sheet-form"
       data-subtype={activity?.subtype}
       data-account={activity?.accountId}
       data-hide-picker={String(!!hidePicker)}
-    />
+      data-allowed-types={allowedTypes?.join()}
+      data-type={phoneTypeChange?.type}
+    >
+      {phoneTypeChange && <button onClick={phoneTypeChange.onKeep}>Keep type</button>}
+    </div>
   ),
 }));
 
 const noopMutation = { mutateAsync: vi.fn(), isPending: false };
 const savePairMutation = { mutateAsync: vi.fn(), isPending: false };
+
+const { updateActivity } = vi.hoisted(() => ({ updateActivity: vi.fn() }));
+vi.mock("@/adapters", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/adapters")>()),
+  updateActivity,
+}));
+vi.mock(
+  "@/features/spending/components/activity-split-review-provider",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/features/spending/components/activity-split-review-provider")
+    >()),
+    useActivitySplitReview: () => (updates: unknown[]) => Promise.resolve(updates),
+  }),
+);
 
 vi.mock("../../../hooks/use-activity-mutations", () => ({
   useActivityMutations: () => ({
@@ -178,7 +254,7 @@ function activity(activityType: ActivityType): Partial<ActivityDetails> {
     activityType,
     accountId: "acc_1",
     currency: "USD",
-    date: new Date("2026-01-15T00:00:00Z"),
+    date: "2026-01-15T00:00:00Z",
   };
 }
 
@@ -235,6 +311,146 @@ describe("MobileActivityForm reclassification", () => {
       expect(screen.getByTestId("details-step")).toHaveTextContent(activityType);
     },
   );
+});
+
+describe("Changing a saved activity's type", () => {
+  const pickType = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(screen.getByRole("combobox", { name: "Activity Type" }));
+    await user.click(await screen.findByRole("option", { name }));
+  };
+
+  it("opens the sheet form on the picked type, and keeping the type comes back", async () => {
+    const user = userEvent.setup();
+    render(
+      <MobileActivityForm
+        accounts={accounts}
+        open
+        onClose={vi.fn()}
+        activity={activity(ActivityType.WITHDRAWAL)}
+        allowedTypes={["WITHDRAWAL", "FEE"]}
+      />,
+    );
+    // One field for the type: no separate button for one of the choices.
+    expect(screen.queryByRole("button", { name: /Change to/ })).not.toBeInTheDocument();
+
+    await pickType(user, "Fee");
+    const sheetForm = await screen.findByTestId("sheet-form");
+    expect(sheetForm).toHaveAttribute("data-type", ActivityType.FEE);
+    expect(sheetForm).toHaveAttribute("data-allowed-types", "WITHDRAWAL,FEE");
+
+    await user.click(screen.getByRole("button", { name: "Keep type" }));
+    expect(screen.getByTestId("details-type")).toHaveTextContent(ActivityType.WITHDRAWAL);
+  });
+
+  it("asks before dropping unsaved edits", async () => {
+    const user = userEvent.setup();
+    renderForm(activity(ActivityType.WITHDRAWAL));
+    await user.type(screen.getByLabelText("Record notes"), "Rent");
+
+    await pickType(user, "Fee");
+    expect(screen.queryByTestId("sheet-form")).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(await screen.findByTestId("sheet-form")).toHaveAttribute("data-type", ActivityType.FEE);
+  });
+
+  it.each([
+    [ActivityType.WITHDRAWAL, "Transfer", ActivityType.TRANSFER_OUT],
+    [ActivityType.DEPOSIT, "Transfer", ActivityType.TRANSFER_IN],
+    [ActivityType.TRANSFER_OUT, "Withdrawal", ActivityType.WITHDRAWAL],
+    [ActivityType.TRANSFER_IN, "Deposit", ActivityType.DEPOSIT],
+  ])("saves only the type when a cash %s becomes a %s", async (from, picked, target) => {
+    updateActivity.mockReset().mockResolvedValue({});
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <MobileActivityForm
+        accounts={accounts}
+        open
+        onClose={onClose}
+        activity={{ ...activity(from), currency: "USD", amount: "40.12345", fee: "2" }}
+      />,
+    );
+
+    await pickType(user, picked);
+    const dialog = await screen.findByRole("alertdialog", { name: `Change to ${picked}` });
+    expect(screen.queryByTestId("sheet-form")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const [sent] = updateActivity.mock.calls[0];
+    expect(sent).toMatchObject({ id: "act_1", activityType: target });
+    // Left out, so what is stored stays as it is.
+    expect(sent).not.toHaveProperty("fee");
+    expect(sent).not.toHaveProperty("amount");
+  });
+
+  it("opens the sheet form for a linked transfer, which it unlinks", async () => {
+    const user = userEvent.setup();
+    renderForm({
+      ...activity(ActivityType.TRANSFER_OUT),
+      sourceGroupId: "pair",
+      counterpartActivityId: "act_2",
+    });
+
+    await pickType(user, "Withdrawal");
+    expect(await screen.findByTestId("sheet-form")).toHaveAttribute(
+      "data-type",
+      ActivityType.WITHDRAWAL,
+    );
+  });
+
+  it("is not offered for a new activity or a row that has no type yet", () => {
+    const { unmount } = render(<MobileActivityForm accounts={accounts} open onClose={vi.fn()} />);
+    expect(screen.queryByRole("combobox", { name: "Activity Type" })).not.toBeInTheDocument();
+    unmount();
+
+    renderForm(activity(ActivityType.UNKNOWN));
+    expect(screen.queryByRole("combobox", { name: "Activity Type" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Escape on the steps of a new activity", () => {
+  it("goes back from the details step to the type step, keeping the sheet open", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<MobileActivityForm accounts={accounts} open onClose={onClose} />);
+    await user.click(screen.getByRole("radio", { name: /^Buy\b/i }));
+    await user.click(screen.getByRole("button", { name: /Next/i }));
+    await screen.findByTestId("details-step");
+
+    await user.click(screen.getByRole("button", { name: "Escape sheet" }));
+    expect(await screen.findByText("Select Transaction Type")).toBeInTheDocument();
+    expect(screen.queryByTestId("details-step")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not go back a step while a save runs, closing as before", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    savePairMutation.isPending = true;
+    try {
+      render(<MobileActivityForm accounts={accounts} open onClose={onClose} />);
+      await user.click(screen.getByRole("radio", { name: /^Buy\b/i }));
+      await user.click(screen.getByRole("button", { name: /Next/i }));
+      await screen.findByTestId("details-step");
+
+      await user.click(screen.getByRole("button", { name: "Escape sheet" }));
+      expect(onClose).toHaveBeenCalled();
+    } finally {
+      savePairMutation.isPending = false;
+    }
+  });
+
+  it("closes the sheet from the type step", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<MobileActivityForm accounts={accounts} open onClose={onClose} />);
+    await user.click(screen.getByRole("radio", { name: /^Buy\b/i }));
+
+    await user.click(screen.getByRole("button", { name: "Escape sheet" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
 });
 
 describe("MobileActivityForm conversions", () => {
@@ -301,7 +517,7 @@ describe("mobile linked transfer edits", () => {
             transferInId: "pair-in",
             sourceRecordId: "provider-record",
             sourceGroupId: "wf-transfer-pair",
-            date: new Date("2026-01-18T00:00:00Z"),
+            date: "2026-01-18T00:00:00Z",
             comment: "Original reference",
           }}
         />,
@@ -414,6 +630,206 @@ describe("a trade total typed on a phone screen left for another tab", () => {
   });
 });
 
+describe("a new activity's date on a phone", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // The time field shows hours and minutes only.
+  it("starts at the current minute, without seconds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 27, 14, 35, 42, 123));
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<MobileActivityForm accounts={accounts} open onClose={vi.fn()} />);
+
+    await user.click(screen.getByRole("radio", { name: /^Buy\b/i }));
+    await user.click(screen.getByRole("button", { name: /Next/i }));
+    await user.click(
+      await screen.findByRole("button", { name: "Enter a trade with its own total" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Add Activity" }));
+
+    await waitFor(() =>
+      expect(noopMutation.mutateAsync).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ activityDate: new Date(2026, 10, 27, 14, 35, 0, 0) }),
+      ),
+    );
+  });
+});
+
+describe("fee and tax lines on a phone edit", () => {
+  const buyWithLines = {
+    ...activity(ActivityType.BUY),
+    assetId: "AAPL",
+    assetSymbol: "AAPL",
+    quantity: "2",
+    unitPrice: "25",
+    amount: "61.49",
+    fee: "9.99",
+    tax: "1.5",
+    metadata: {
+      charges: [
+        { category: "fee", label: "Commission", amount: "8.00" },
+        { category: "fee", label: "Exchange fee", amount: "1.99" },
+        { category: "tax", label: "Stamp duty", amount: "1.50" },
+      ],
+    },
+  };
+
+  it("saves the lines it opened with", async () => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    const user = userEvent.setup();
+    renderForm(buyWithLines);
+
+    await user.click(screen.getByRole("button", { name: "Update Activity" }));
+    await waitFor(() =>
+      expect(noopMutation.mutateAsync).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          id: "act_1",
+          metadata: {
+            charges: [
+              { category: "fee", label: "Commission", amount: "8" },
+              { category: "fee", label: "Exchange fee", amount: "1.99" },
+              { category: "tax", label: "Stamp duty", amount: "1.5" },
+            ],
+          },
+        }),
+      ),
+    );
+    const sent = noopMutation.mutateAsync.mock.calls[0][0] as Record<string, unknown>;
+    for (const field of ["feeLines", "taxLines", "hadChargeLines", "chargeLinesLocked"]) {
+      expect(sent).not.toHaveProperty(field);
+    }
+  });
+
+  it("clears the lines once all are removed", async () => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    const user = userEvent.setup();
+    renderForm(buyWithLines);
+
+    await user.click(screen.getByRole("button", { name: "Remove fee and tax lines" }));
+    await user.click(screen.getByRole("button", { name: "Update Activity" }));
+    await waitFor(() =>
+      expect(noopMutation.mutateAsync).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: "act_1", metadata: { charges: null } }),
+      ),
+    );
+  });
+
+  it("sends no lines for a type without a lines editor", async () => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    const user = userEvent.setup();
+    renderForm({ ...activity(ActivityType.DEPOSIT), amount: "100", fee: "5" });
+
+    await user.click(screen.getByRole("button", { name: "Update Activity" }));
+    await waitFor(() => expect(noopMutation.mutateAsync).toHaveBeenCalledOnce());
+    expect(noopMutation.mutateAsync.mock.calls[0][0]).not.toHaveProperty("metadata");
+  });
+
+  it("preserves a stored dividend's locked fee when opening it", async () => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    const user = userEvent.setup();
+    renderForm({
+      ...buyWithLines,
+      activityType: ActivityType.DIVIDEND,
+      amount: "100",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Update Activity" }));
+
+    await waitFor(() => expect(noopMutation.mutateAsync).toHaveBeenCalledOnce());
+    expect(noopMutation.mutateAsync.mock.calls[0][0]).toMatchObject({
+      activityType: ActivityType.DIVIDEND,
+      fee: 9.99,
+      tax: 1.5,
+    });
+    expect(noopMutation.mutateAsync.mock.calls[0][0]).not.toHaveProperty("metadata");
+  });
+});
+
+describe("phone charge lines after changing type", () => {
+  it("closes without discarding when only dividend was selected", async () => {
+    const close = vi.fn();
+    render(<MobileActivityForm accounts={accounts} open onClose={close} />);
+    await userEvent.click(screen.getByRole("radio", { name: /Dividend/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Close sheet" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  });
+
+  const startBuy = async () => {
+    renderForm({
+      accountId: "acc_1",
+      currency: "USD",
+      amount: "100",
+      assetId: "AAPL",
+      assetSymbol: "AAPL",
+      quantity: "2",
+      unitPrice: "25",
+    });
+    await userEvent.click(screen.getByRole("radio", { name: /Buy/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+  };
+
+  it("discards an unfinished fee line and its hidden fee when switching to dividend", async () => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    await startBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Enter an unfinished fee line" }));
+    await userEvent.click(screen.getByRole("button", { name: /Back/i }));
+    await userEvent.click(screen.getByRole("radio", { name: /Dividend/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Activity" }));
+
+    await waitFor(() => expect(noopMutation.mutateAsync).toHaveBeenCalledOnce());
+    expect(noopMutation.mutateAsync.mock.calls[0][0]).toMatchObject({
+      activityType: ActivityType.DIVIDEND,
+      fee: 0,
+      tax: 2,
+      metadata: { charges: [{ category: "tax", label: "Stamp duty", amount: "2" }] },
+    });
+  });
+
+  it("drops trade lines when switching to deposit without submitting metadata", async () => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    await startBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Enter fee and tax lines" }));
+    await userEvent.click(screen.getByRole("button", { name: /Back/i }));
+    await userEvent.click(screen.getByRole("radio", { name: /Deposit/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Activity" }));
+
+    await waitFor(() => expect(noopMutation.mutateAsync).toHaveBeenCalledOnce());
+    expect(noopMutation.mutateAsync.mock.calls[0][0]).toMatchObject({
+      activityType: ActivityType.DEPOSIT,
+      fee: 5,
+    });
+    expect(noopMutation.mutateAsync.mock.calls[0][0]).not.toHaveProperty("metadata");
+  });
+
+  it("keeps compatible fee and tax lines when switching from buy to sell", async () => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    await startBuy();
+    await userEvent.click(screen.getByRole("button", { name: "Enter fee and tax lines" }));
+    await userEvent.click(screen.getByRole("button", { name: /Back/i }));
+    await userEvent.click(screen.getByRole("radio", { name: /Sell/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Activity" }));
+
+    await waitFor(() => expect(noopMutation.mutateAsync).toHaveBeenCalledOnce());
+    expect(noopMutation.mutateAsync.mock.calls[0][0]).toMatchObject({
+      activityType: ActivityType.SELL,
+      fee: 5,
+      tax: 2,
+      metadata: {
+        charges: [
+          { category: "fee", label: "Commission", amount: "5" },
+          { category: "tax", label: "Stamp duty", amount: "2" },
+        ],
+      },
+    });
+  });
+});
+
 describe("saved charges on a phone edit", () => {
   it("opens a saved 0 fee and tax empty and still saves them as 0", async () => {
     noopMutation.mutateAsync.mockReset().mockResolvedValue({});
@@ -486,7 +902,7 @@ describe("saved charges on a phone edit", () => {
           fee: "5",
           transferOutId: "pair-out",
           transferInId: "pair-in",
-          date: new Date("2026-01-18T00:00:00Z"),
+          date: "2026-01-18T00:00:00Z",
         }}
       />,
     );
@@ -497,6 +913,29 @@ describe("saved charges on a phone edit", () => {
     const { updates } = noopMutation.mutateAsync.mock.calls[0][0];
     expect(updates.map((leg: { id: string }) => leg.id)).toEqual(["pair-out", "pair-in"]);
     for (const leg of updates) expect(leg.fee).toBeUndefined();
+  });
+
+  it.each([
+    ["drops a note that repeats the description", undefined, null],
+    ["keeps it on a grouped row", "pair", "CARD TESCO 3021"],
+  ])("%s when saving", async (_, sourceGroupId, comment) => {
+    noopMutation.mutateAsync.mockReset().mockResolvedValue({});
+    const user = userEvent.setup();
+    const text = "CARD TESCO 3021";
+    renderForm({
+      ...activity(ActivityType.DEPOSIT),
+      amount: "100",
+      comment: text,
+      description: text,
+      sourceGroupId,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Update Activity" }));
+    await waitFor(() =>
+      expect(noopMutation.mutateAsync).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: "act_1", description: text, comment }),
+      ),
+    );
   });
 
   it("opens a saved charge with its value", () => {
@@ -564,4 +1003,22 @@ it("keeps a mobile edit open without a failure toast when split review is cancel
   expect(close).not.toHaveBeenCalled();
   expect(screen.getByTestId("details-step")).toBeInTheDocument();
   errorToast.mockRestore();
+});
+
+it("logs why a mobile save failed without the values entered", async () => {
+  noopMutation.mutateAsync.mockReset().mockRejectedValue(new Error("Save rejected"));
+  const logError = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+  const user = userEvent.setup();
+  renderForm({ ...activity(ActivityType.DEPOSIT), amount: "1234.56", fee: "7.89" });
+  await user.type(screen.getByLabelText("Record notes"), "Private note");
+  await user.click(screen.getByRole("button", { name: "Update Activity" }));
+
+  await waitFor(() => expect(logError).toHaveBeenCalled());
+  const logged = logError.mock.calls.map(([message]) => message).join("\n");
+  expect(logged).toContain("Save rejected");
+  expect(logged).toContain(ActivityType.DEPOSIT);
+  for (const entered of ["1234.56", "7.89", "Private note", "acc_1"]) {
+    expect(logged).not.toContain(entered);
+  }
+  logError.mockRestore();
 });

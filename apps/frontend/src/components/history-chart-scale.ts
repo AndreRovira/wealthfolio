@@ -5,7 +5,8 @@ const LINEAR_MIN_VISIBLE_SPAN_RATIO = 0.0001;
 const LINEAR_MIN_VISIBLE_SPAN = 0.01;
 
 // Fork: always linear, so the height of the area is proportional to the money.
-export type HistoryChartScale = "linear";
+// The type keeps "log" so the chart, which still asks for it, stays upstream's.
+export type HistoryChartScale = "linear" | "log";
 export type HistoryChartScaleMode = "automatic" | "fit-visible";
 
 export interface HistoryChartScaleDataPoint {

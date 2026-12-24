@@ -54,6 +54,29 @@ pub enum InstrumentType {
     Bond,   // Fixed-income instruments (bonds, T-bills, notes)
 }
 
+/// An explicit broker security subtype for classifying a new investment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrokerInstrumentSubtype {
+    Etf,
+    CommonStock,
+    DepositaryReceipt,
+    ClosedEndFund,
+    PreferredStock,
+}
+
+impl BrokerInstrumentSubtype {
+    pub fn from_snaptrade_code(code: &str) -> Option<Self> {
+        match code.trim().to_ascii_lowercase().as_str() {
+            "et" => Some(Self::Etf),
+            "cs" => Some(Self::CommonStock),
+            "ad" => Some(Self::DepositaryReceipt),
+            "cef" => Some(Self::ClosedEndFund),
+            "ps" => Some(Self::PreferredStock),
+            _ => None,
+        }
+    }
+}
+
 /// How the asset is priced/quoted
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -342,6 +365,11 @@ pub struct Asset {
 fn default_is_active() -> bool {
     true
 }
+
+/// Why a save that would put an alternative asset in an account is refused.
+pub const ALTERNATIVE_ASSET_NOT_IN_ACCOUNT: &str = "Properties, vehicles, collectibles, precious \
+metals, liabilities and other personal assets count toward net worth on their own and can't be \
+held in an account. To hold a custom asset in an account, add it as an investment.";
 
 impl AssetKind {
     /// Returns the database string representation (SCREAMING_SNAKE_CASE).
@@ -942,9 +970,21 @@ pub struct UpdateAssetProfile {
     pub quote_ccy: Option<String>,
     pub instrument_type: Option<InstrumentType>,
     pub instrument_symbol: Option<String>,
-    pub instrument_exchange_mic: Option<String>,
+    /// Absent keeps the exchange, `null` clears it, a MIC sets it.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_exchange_mic_update",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub instrument_exchange_mic: Option<Option<String>>,
     pub provider_config: Option<Value>,
     pub metadata: Option<Value>,
+}
+
+fn deserialize_exchange_mic_update<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 /// The result of previewing an asset profile update.
@@ -1247,7 +1287,9 @@ impl UpdateAssetProfile {
             quote_ccy: Some(asset.quote_ccy.clone()),
             instrument_type: asset.instrument_type.clone(),
             instrument_symbol: asset.instrument_symbol.clone(),
-            instrument_exchange_mic: asset.instrument_exchange_mic.clone(),
+            // Omitted when the snapshot has none, so a metadata write never
+            // clears an exchange stored since.
+            instrument_exchange_mic: asset.instrument_exchange_mic.clone().map(Some),
             provider_config: asset.provider_config.clone(),
             metadata: Some(metadata),
         }
@@ -1273,6 +1315,8 @@ pub struct AssetSpec {
     pub instrument_exchange_mic: Option<String>,
     /// Instrument type for routing
     pub instrument_type: Option<InstrumentType>,
+    /// Broker evidence for the instrument taxonomy, used only at creation.
+    pub broker_instrument_subtype: Option<BrokerInstrumentSubtype>,
     /// Currency for quotes/valuations
     pub quote_ccy: String,
     /// Input quote currency from caller/search/provider.
@@ -1326,6 +1370,7 @@ impl AssetSpec {
             instrument_symbol: Some(instrument_symbol),
             instrument_exchange_mic,
             instrument_type: Some(instrument_type),
+            broker_instrument_subtype: None,
             quote_ccy: quote_ccy.clone(),
             requested_quote_ccy: Some(quote_ccy),
             kind: AssetKind::Investment,

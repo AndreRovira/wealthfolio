@@ -2,10 +2,35 @@ import { Buffer } from "node:buffer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke, toBase64 } from "./core";
 import { installProfileSession } from "@/features/profiles/session";
+import { assetPreviewError } from "@/pages/activity/import/utils/asset-preview-error";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it.each([
+  [408, "timeout"],
+  [504, "timeout"],
+  [413, "too_large"],
+])("keeps HTTP %s useful when the response is empty or non-JSON", async (status, kind) => {
+  installProfileSession({ profileId: "test", scopeId: "scope-test" });
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(new Response("<html>private proxy diagnostic</html>", { status })),
+  );
+  const error = await invoke("preview_import_assets", { candidates: [] }).catch((error) => error);
+  expect(assetPreviewError(error)).toEqual({ kind, httpStatus: status });
+  expect(String(error)).not.toContain("private proxy");
+});
+
+it("distinguishes an asset-preview connection failure from backend errors", async () => {
+  installProfileSession({ profileId: "test", scopeId: "scope-test" });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("private network diagnostic")));
+  const error = await invoke("preview_import_assets", { candidates: [] }).catch((error) => error);
+  expect(assetPreviewError(error)).toEqual({ kind: "network" });
+  expect(String(error)).not.toContain("private network");
 });
 
 it.each(["BACKUP_REAUTHENTICATION_REQUIRED", "BACKUP_MANUAL_LIMIT"])(
@@ -32,6 +57,27 @@ it.each(["BACKUP_REAUTHENTICATION_REQUIRED", "BACKUP_MANUAL_LIMIT"])(
     expect(JSON.stringify(error)).not.toContain("/private");
   },
 );
+
+it("keeps the unapproved host code from the addon network endpoint", async () => {
+  installProfileSession({ profileId: "test", scopeId: "scope-test" });
+  const fetch = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        code: 400,
+        errorCode: "ADDON_HOST_NOT_APPROVED",
+        message: "The add-on's network host is not approved.",
+      }),
+      { status: 400 },
+    ),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const error = await invoke("addon_network_request", {
+    addonId: "bank-addon",
+    request: { url: "https://api.example.com/v1" },
+  }).catch((cause: unknown) => cause);
+  expect(String(fetch.mock.calls[0][0])).toContain("/addons/bank-addon/network/request");
+  expect(error).toHaveProperty("errorCode", "ADDON_HOST_NOT_APPROVED");
+});
 
 it.each(["internal_error", "future_error", undefined])(
   "does not log or throw raw HTTP error messages (%s) and preserves outcomeUnknown",

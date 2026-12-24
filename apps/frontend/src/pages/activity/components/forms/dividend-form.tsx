@@ -8,7 +8,8 @@ import { Label } from "@wealthfolio/ui/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@wealthfolio/ui/components/ui/radio-group";
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { FormProvider, useForm, type Resolver } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
+import { ActivityFormProvider } from "./fields/activity-form-provider";
 import { z } from "zod";
 import type { TFunction } from "i18next";
 import { useActivityCurrency } from "../../hooks/use-activity-currency";
@@ -16,9 +17,11 @@ import {
   AccountSelect,
   AdvancedOptionsSection,
   AmountInput,
+  ChargeLinesField,
   createValidatedSubmit,
   DatePicker,
   FormSection,
+  DescriptionInput,
   NotesInput,
   QuantityInput,
   SymbolSearch,
@@ -26,7 +29,11 @@ import {
 } from "./fields";
 import { calculateIncomeFinalAmount } from "@/lib/activity-final-amount";
 import { invalidTypeError, requiredError } from "@/lib/zod-errors";
-import { assetMetadataSchema } from "./schemas";
+import {
+  assetMetadataSchema,
+  createChargeLineFields,
+  createChargeLinesRefinement,
+} from "./schemas";
 import { useIncomeAmounts } from "./use-income-amounts";
 import { Spinner } from "@wealthfolio/ui";
 
@@ -79,6 +86,7 @@ export const createDividendFormSchema = (t?: TFunction) =>
         })
         .default(0),
       comment: z.string().optional().nullable(),
+      description: z.string().optional(),
       // Advanced options
       currency: z
         .string({ error: msg(t, "activity:form.err_currency_required", "Currency is required.") })
@@ -121,7 +129,10 @@ export const createDividendFormSchema = (t?: TFunction) =>
       symbolQuoteCcy: z.string().nullable().optional(),
       symbolInstrumentType: z.string().nullable().optional(),
       assetMetadata: assetMetadataSchema,
+      // Fee and tax lines (metadata.charges)
+      ...createChargeLineFields(t),
     })
+    .superRefine(createChargeLinesRefinement(t))
     .superRefine((data, ctx) => {
       if (data.grossAmount !== undefined && (data.tax ?? 0) > data.grossAmount) {
         ctx.addIssue({
@@ -319,7 +330,7 @@ export function DividendForm({
   });
 
   return (
-    <FormProvider {...form}>
+    <ActivityFormProvider {...form}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <FormSection title={t("activity:form.section_asset_account")}>
           {/* Symbol Search/Input */}
@@ -438,11 +449,14 @@ export function DividendForm({
                 maxDecimalPlaces={moneyDecimals}
               />
             )}
-            <AmountInput
-              name="tax"
+            <ChargeLinesField
+              totalName="tax"
+              linesName="taxLines"
+              category="tax"
               label={t("activity:form.label_withholding_tax")}
               currency={currency}
               onValueChange={incomeAmounts.onChargeChange}
+              onTotalChange={incomeAmounts.onChargeChange}
               maxDecimalPlaces={moneyDecimals}
             />
             {!isAssetBacked && (
@@ -473,6 +487,7 @@ export function DividendForm({
           baseCurrency={baseCurrency}
           showSubtype={false}
         >
+          <DescriptionInput />
           <NotesInput
             name="comment"
             label={t("activity:form.label_notes")}
@@ -498,6 +513,6 @@ export function DividendForm({
           </Button>
         </div>
       </form>
-    </FormProvider>
+    </ActivityFormProvider>
   );
 }

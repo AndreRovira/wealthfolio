@@ -88,9 +88,29 @@ fn net_worth_csv_records(
                     decimal_value(point.alternative_assets_value),
                 )
                 .with("netContribution", decimal_value(point.net_contribution));
+            record.set("valueStatus", point.value_status.as_str());
+            if !point.value_status.is_complete() {
+                for key in [
+                    "netWorth",
+                    "totalAssets",
+                    "totalLiabilities",
+                    "portfolioValue",
+                    "alternativeAssetsValue",
+                    "netContribution",
+                ] {
+                    record.set(key, serde_json::Value::Null);
+                }
+            }
             for (key, label) in labels {
                 let value = point.breakdown.get(key).copied().unwrap_or(Decimal::ZERO);
-                record.set(label, decimal_value(value));
+                record.set(
+                    label,
+                    if point.value_status.is_complete() {
+                        decimal_value(value)
+                    } else {
+                        serde_json::Value::Null
+                    },
+                );
             }
             record
         })
@@ -327,17 +347,10 @@ impl DataExportService {
             .iter()
             .filter(|key| !categories.contains(&key.as_str()))
             .map(|key| {
-                let label = match key.strip_prefix(CREDIT_CARD_KEY_PREFIX) {
-                    Some(account_id) => format!(
-                        "Credit card: {}",
-                        accounts.get(account_id).map_or(account_id, String::as_str)
-                    ),
-                    None => format!(
-                        "Liability: {}",
-                        liabilities.get(key).map_or(key.as_str(), String::as_str)
-                    ),
-                };
-                (key.clone(), label)
+                (
+                    key.clone(),
+                    history_column_label(key, accounts, &liabilities),
+                )
             })
             .collect::<Vec<_>>();
         others.sort_by(|a, b| a.1.cmp(&b.1));
@@ -424,6 +437,8 @@ mod tests {
         use std::collections::BTreeMap;
         use std::str::FromStr;
         let point = |day: u32, breakdown: &[(&str, &str)]| NetWorthHistoryPoint {
+            value_status: Default::default(),
+            missing_fx: Vec::new(),
             date: date(2026, 1, day),
             portfolio_value: Decimal::from(100),
             alternative_assets_value: Decimal::from(500),
@@ -458,11 +473,11 @@ mod tests {
 
         assert_eq!(
             lines[0],
-            r#""date","currency","netWorth","totalAssets","totalLiabilities","portfolioValue","alternativeAssetsValue","netContribution","cash","properties","Liability: Car loan""#
+            r#""date","currency","netWorth","totalAssets","totalLiabilities","portfolioValue","alternativeAssetsValue","netContribution","valueStatus","cash","properties","Liability: Car loan""#
         );
         assert_eq!(
             lines[1],
-            r#""2026-01-01","EUR","550.0","600.0","50.0","100.0","500.0","0.0","100.0","0.0","50.0""#
+            r#""2026-01-01","EUR","550.0","600.0","50.0","100.0","500.0","0.0","COMPLETE","100.0","0.0","50.0""#
         );
         assert!(lines[2].ends_with(r#""0.0","500.5","0.0""#), "{}", lines[2]);
         assert!(!csv.contains('{'), "no JSON left in the CSV");
@@ -484,5 +499,51 @@ mod tests {
             Some(date(2024, 1, 1)),
             "a snapshot before the first activity starts the history"
         );
+    }
+}
+
+/// Column label for a liability in the net worth history export: the card or account
+/// name for a credit card or for money borrowed in an account (margin, a line of credit),
+/// otherwise the liability asset's name. Unknown ids fall back to the key itself.
+fn history_column_label(
+    key: &str,
+    accounts: &HashMap<String, String>,
+    liabilities: &HashMap<String, String>,
+) -> String {
+    let account_name = |account_id: &str| {
+        accounts
+            .get(account_id)
+            .cloned()
+            .unwrap_or_else(|| account_id.to_string())
+    };
+    if let Some(account_id) = key.strip_prefix(CREDIT_CARD_KEY_PREFIX) {
+        format!("Credit card: {}", account_name(account_id))
+    } else if let Some(account_id) = key.strip_prefix(BORROWING_KEY_PREFIX) {
+        format!("Borrowing: {}", account_name(account_id))
+    } else {
+        format!(
+            "Liability: {}",
+            liabilities.get(key).map_or(key, String::as_str)
+        )
+    }
+}
+
+#[cfg(test)]
+mod history_label_tests {
+    use super::*;
+
+    #[test]
+    fn labels_cards_borrowing_and_loans_by_name() {
+        let accounts = HashMap::from([
+            ("card-1".to_string(), "Travel card".to_string()),
+            ("margin-1".to_string(), "Margin account".to_string()),
+        ]);
+        let liabilities = HashMap::from([("loan-1".to_string(), "Car loan".to_string())]);
+        let label = |key: &str| history_column_label(key, &accounts, &liabilities);
+
+        assert_eq!(label("CREDIT_CARD:card-1"), "Credit card: Travel card");
+        assert_eq!(label("BORROWING:margin-1"), "Borrowing: Margin account");
+        assert_eq!(label("loan-1"), "Liability: Car loan");
+        assert_eq!(label("BORROWING:gone"), "Borrowing: gone");
     }
 }

@@ -11,7 +11,8 @@ import { Button } from "@wealthfolio/ui/components/ui/button";
 import { Icons } from "@wealthfolio/ui/components/ui/icons";
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef } from "react";
-import { FormProvider, useForm, type Resolver } from "react-hook-form";
+import { useForm, type Resolver } from "react-hook-form";
+import { ActivityFormProvider } from "./fields/activity-form-provider";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { useActivityCurrency } from "../../hooks/use-activity-currency";
@@ -23,9 +24,11 @@ import {
   AdvancedOptionsSection,
   AmountInput,
   AssetTypeSelector,
+  ChargeLinesField,
   createValidatedSubmit,
   DatePicker,
   FormSection,
+  DescriptionInput,
   NotesInput,
   OptionContractFields,
   PositionIntentSelector,
@@ -37,6 +40,7 @@ import {
   type AssetType,
 } from "./fields";
 import { useAutoTradeFees } from "@/lib/trade-fees";
+import { createChargeLineFields, createChargeLinesRefinement } from "./schemas";
 import { useTradeTotal } from "./use-trade-total";
 
 // Asset metadata schema for custom assets
@@ -110,6 +114,7 @@ export const createSellFormSchema = (t?: TFunction) =>
         })
         .default(0),
       comment: z.string().optional().nullable(),
+      description: z.string().optional(),
       subtype: z.string().optional().nullable(),
       // Advanced options
       currency: z
@@ -163,7 +168,10 @@ export const createSellFormSchema = (t?: TFunction) =>
           ),
         })
         .optional(),
+      // Fee and tax lines (metadata.charges)
+      ...createChargeLineFields(t),
     })
+    .superRefine(createChargeLinesRefinement(t))
     .superRefine((data, ctx) => {
       // Options build their symbol at submit time; stocks/bonds require it upfront
       if (data.assetType !== "option" && (!data.assetId || data.assetId.trim() === "")) {
@@ -555,7 +563,7 @@ export function SellForm({
   });
 
   return (
-    <FormProvider {...form}>
+    <ActivityFormProvider {...form}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <FormSection
           title={t("activity:form.section_asset_account")}
@@ -688,14 +696,18 @@ export function SellForm({
                 currency={currency}
               />
             </div>
-            <AmountInput
-              name="fee"
+            <ChargeLinesField
+              totalName="fee"
+              linesName="feeLines"
+              category="fee"
               label={t("activity:form.label_fee")}
               currency={currency}
               maxDecimalPlaces={moneyDecimals}
             />
-            <AmountInput
-              name="tax"
+            <ChargeLinesField
+              totalName="tax"
+              linesName="taxLines"
+              category="tax"
               label={t("activity:form.label_tax")}
               currency={currency}
               maxDecimalPlaces={moneyDecimals}
@@ -763,6 +775,7 @@ export function SellForm({
           baseCurrency={baseCurrency}
           showSubtype={false}
         >
+          <DescriptionInput />
           <NotesInput
             name="comment"
             label={t("activity:form.label_notes")}
@@ -792,6 +805,6 @@ export function SellForm({
           </Button>
         </div>
       </form>
-    </FormProvider>
+    </ActivityFormProvider>
   );
 }

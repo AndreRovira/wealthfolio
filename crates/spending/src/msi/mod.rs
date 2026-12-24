@@ -457,6 +457,8 @@ impl MsiService {
                 amount: Some(amount),
                 status: None,
                 notes: Some(notes),
+                description: None,
+                payee: None,
                 fx_rate: None,
                 metadata: Some(metadata.to_string()),
                 needs_review: None,

@@ -1,7 +1,22 @@
 import type { FormattingApi } from "@wealthfolio/ui";
 import type { TFunction } from "i18next";
 
-import type { EngineActivityIssue, FixAction, HealthIssue, NavigateAction } from "@/lib/types";
+import { getProviderName } from "@/lib/provider-labels";
+import type {
+  EngineActivityIssue,
+  FixAction,
+  HealthDiagnostic,
+  HealthIssue,
+  NavigateAction,
+} from "@/lib/types";
+
+function withProviderName(t: TFunction, params?: Record<string, unknown>): Record<string, unknown> {
+  const values = { ...params };
+  if (typeof values.providerId === "string" && typeof values.provider === "string") {
+    values.provider = getProviderName(t, values.providerId, values.provider);
+  }
+  return values;
+}
 
 // Prefer the translated `health:issues.<code>.<field>` (interpolated with the
 // backend's params); fall back to the English title/message the backend still
@@ -13,8 +28,39 @@ export function translateIssueText(
 ): string {
   const fallback = issue[field];
   if (!issue.code) return fallback;
+  const params = withProviderName(t, issue.params);
+  // Try the exact `_one` title within each language, even without a `one` plural category.
+  if (field === "title" && params.count === 1) {
+    params.context = "one";
+  }
   return t(`health:issues.${issue.code}.${field}`, {
-    ...(issue.params ?? {}),
+    ...params,
+    defaultValue: fallback,
+  });
+}
+
+export function translateDiagnosticText(
+  t: TFunction,
+  diagnostic: Pick<HealthDiagnostic, "messageKey" | "params" | "title" | "explanation">,
+  field: "title" | "explanation",
+): string {
+  const fallback = diagnostic[field];
+  const key = diagnostic.messageKey;
+  if (!key) return fallback;
+  if (key.startsWith("issue:")) {
+    return translateIssueText(
+      t,
+      {
+        code: key.slice("issue:".length),
+        params: diagnostic.params,
+        title: diagnostic.title,
+        message: diagnostic.explanation,
+      },
+      field === "explanation" ? "message" : "title",
+    );
+  }
+  return t(`health:diagnostics.${key}.${field}`, {
+    ...withProviderName(t, diagnostic.params),
     defaultValue: fallback,
   });
 }
@@ -69,6 +115,7 @@ const ACTIVITY_REASON_KEYS: Record<string, string> = {
   SELL_WITHOUT_POSITION: "sell_without_position",
   INSUFFICIENT_QUANTITY: "insufficient_quantity",
   MISSING_FINAL_CASH: "missing_final_cash",
+  OPTION_EXPIRY_NOT_OPTION: "option_expiry_not_option",
 };
 
 /** Localize domain reasons at display time; old and unknown reasons keep their message. */

@@ -218,6 +218,7 @@ const ActivityManagerPage = () => {
       currency: account.currency,
       accountType: account.accountType,
       meta: account.meta,
+      platformId: account.platformId,
       group: account.group,
     }));
   }, [activeAccounts, selectedType]);
@@ -318,7 +319,7 @@ const ActivityManagerPage = () => {
                       variant="outline"
                       size="sm"
                       className="w-fit"
-                      onClick={() => navigate(`/account/${selectedAccount.id}`)}
+                      onClick={() => navigate(`/accounts/${selectedAccount.id}`)}
                     >
                       <Icons.ExternalLink className="me-2 h-3 w-3" />
                       {t("activity:manager.go_to_account")}

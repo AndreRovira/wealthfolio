@@ -22,8 +22,8 @@ import {
 import { Account } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Icons } from "@wealthfolio/ui";
-import { accountTypeLabel } from "@/components/account-picker";
 import { AccountTypeIconTile, IconTile } from "@/components/account-type-icon";
+import { accountTypeGroupLabel } from "@/components/account-type-group-label";
 import { forwardRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -197,7 +197,7 @@ export const AccountSelectorMobile = forwardRef<HTMLButtonElement, AccountSelect
               {Object.entries(groupedAccounts).map(([type, accountsInGroup]) => (
                 <div key={type}>
                   <h3 className="text-muted-foreground mb-1 px-3 text-xs font-medium">
-                    {accountTypeLabel(t, type)}
+                    {accountTypeGroupLabel(type, t)}
                   </h3>
                   <div>
                     {accountsInGroup.map((account) => {
@@ -209,6 +209,8 @@ export const AccountSelectorMobile = forwardRef<HTMLButtonElement, AccountSelect
                         >
                           <AccountTypeIconTile
                             accountType={account.accountType}
+                            accountId={account.id}
+                            platformId={account.platformId}
                             className={tileClassName}
                           />
                           <span className="text-foreground min-w-0 flex-1 truncate">

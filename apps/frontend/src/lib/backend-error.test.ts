@@ -23,6 +23,23 @@ afterEach(async () => {
 });
 
 describe("public backend errors", () => {
+  it("preserves pending account performance across HTTP and Tauri errors", () => {
+    const code = "ACCOUNT_PERFORMANCE_PENDING";
+    expect(backendError({ errorCode: code })?.errorCode).toBe(code);
+    expect(backendError(code)?.errorCode).toBe(code);
+  });
+
+  it.each([
+    ["SECRET_TOO_LARGE", "secretTooLarge"],
+    ["SECRET_STORE_UNAVAILABLE", "secretStoreUnavailable"],
+  ] as const)("localizes %s without trusting private backend text", async (code, key) => {
+    const error = backendError({ errorCode: code, message: privateMessage });
+    expect(error?.errorCode).toBe(code);
+    const translations = createInstance();
+    await translations.init({ lng: "fr", resources: { fr: { common: fr } } });
+    expect(backendErrorText(error, translations.t)).toBe(fr.backendErrors[key]);
+    expect(backendErrorText(error, translations.t)).not.toContain("FAKE-KEY");
+  });
   it.each([
     "Profile operations are running. Wait for them to finish and try again.",
     "Connect account change is in progress. Try again.",
@@ -53,6 +70,25 @@ describe("public backend errors", () => {
     },
   );
 
+  it.each([
+    "SYNC_PAIRING_SESSION_INVALID",
+    "SYNC_PAIRING_SESSION_EXPIRED",
+    "SYNC_IDENTITY_CHANGED",
+  ])("preserves reviewed pairing control codes without private suffixes (%s)", (code) => {
+    for (const payload of [
+      `${code}: ${privateMessage}`,
+      new Error(`${code}: ${privateMessage}`),
+      { errorCode: code, message: privateMessage },
+    ]) {
+      const error = backendError(payload);
+      expect(error?.errorCode).toBe(code);
+      expect(String(error)).not.toContain("FAKE-KEY");
+      expect(JSON.stringify(error)).not.toContain("/private");
+    }
+    expect(backendError(`${code}_OTHER: ${privateMessage}`)).toBeUndefined();
+    expect(backendError(`${privateMessage}: ${code}`)).toBeUndefined();
+  });
+
   it.each(["custom_provider_code_reserved", "custom_provider_in_use"])(
     "translates actionable validation without interpolating data (%s)",
     async (errorCode) => {
@@ -79,6 +115,13 @@ describe("public backend errors", () => {
     ["ADDON_MAIN_FILE_MISSING", "addonMainFileMissing"],
     ["ADDON_NEEDS_NEWER_VERSION", "addonNeedsNewerVersion"],
     ["QUOTE_CURRENCY_REQUIRED", "quoteCurrencyRequired"],
+    ["DUPLICATE_ACTIVITY", "duplicateActivity"],
+    ["ALTERNATIVE_ASSET_NOT_IN_ACCOUNT", "alternativeAssetNotInAccount"],
+    ["SPREADSHEET_EMPTY", "spreadsheetEmpty"],
+    ["OFX_NOT_A_STATEMENT", "ofxNotAStatement"],
+    ["OFX_INVESTMENT_STATEMENT", "ofxInvestmentStatement"],
+    ["OFX_NO_STATEMENT", "ofxNoStatement"],
+    ["OFX_NO_TRANSACTIONS", "ofxNoTransactions"],
   ] as const)("names the refusal the user can act on (%s)", async (errorCode, key) => {
     const i18n = createInstance();
     await i18n.init({

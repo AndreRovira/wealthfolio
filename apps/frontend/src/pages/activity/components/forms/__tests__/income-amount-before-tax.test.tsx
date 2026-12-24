@@ -43,11 +43,20 @@ vi.mock("../fields", async () => {
   return {
     AccountSelect: () => null,
     DatePicker: () => null,
+    DescriptionInput: () => null,
     NotesInput: () => null,
     AdvancedOptionsSection: () => null,
     SymbolSearch: () => null,
     FormSection: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
     AmountInput: AmountField,
+    ChargeLinesField: ({
+      totalName,
+      ...props
+    }: {
+      totalName: string;
+      label: string;
+      onValueChange?: (value: number | undefined) => void;
+    }) => <AmountField name={totalName} {...props} />,
     QuantityInput: AmountField,
     createValidatedSubmit: vi.fn((form, handler) => form.handleSubmit(handler)),
   };

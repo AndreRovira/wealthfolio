@@ -22,13 +22,14 @@ import {
   QuoteMode,
 } from "@/lib/constants";
 import {
+  editableNote,
   isAssetBackedIncomeSubtype,
   isSecuritiesTransfer,
   isSymbolRequired,
 } from "@/lib/activity-utils";
 import { buildOccSymbol, isValidOptionExpiration, parseOccSymbol } from "@/lib/occ-symbol";
 import { generateId } from "@/lib/id";
-import { normalizeCurrency } from "@/lib/utils";
+import { currentMinute, normalizeCurrency } from "@/lib/utils";
 import type { ActivityCreate, ActivityDetails, ActivityUpdate } from "@/lib/types";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMemo, useRef, useState } from "react";
@@ -38,14 +39,27 @@ import type { TFunction } from "i18next";
 import { toast } from "sonner";
 import { useActivityMutations } from "../../hooks/use-activity-mutations";
 import { isConversionActivity } from "../../utils/conversion-counterpart";
+import type { PickerActivityType } from "../../config/activity-form-config";
+import { mapActivityTypeToPicker } from "../../utils";
 import { ActivityForm } from "../activity-form";
-import { CashActivityReclassification } from "../cash-activity-reclassification";
+import { ActivityTypeField } from "../activity-type-field";
+import { CHANGEABLE_ACTIVITY_TYPES } from "../activity-type-picker";
+import {
+  CashActivityReclassification,
+  CashReclassificationDialog,
+  getTypeOnlyChange,
+} from "../cash-activity-reclassification";
 import { showValidationToast, type AccountSelectOption } from "../forms/fields";
 import { createActivitySchemas, type NewActivityFormValues } from "../forms/schemas";
 import type { IncomeAmountTypedLast } from "../forms/use-income-amounts";
 import { calculateIncomeReceivedAmount } from "@/lib/activity-final-amount";
+import { chargeLineDefaults, chargeLinesMetadata } from "@/lib/activity-charges";
 import { MobileActivitySteps } from "./mobile-activity-steps";
-import { getMobileActivityAssetId, hasStoredCustomTradeAmount } from "./mobile-activity-utils";
+import {
+  getMobileActivityAssetId,
+  hasStoredCustomTradeAmount,
+  mobileChargeLineCategories,
+} from "./mobile-activity-utils";
 import { Spinner } from "@wealthfolio/ui";
 import { useEffectOnChange } from "@/hooks/use-effect-on-change";
 
@@ -60,6 +74,8 @@ interface MobileActivityFormProps {
   open?: boolean;
   onClose?: () => void;
   startOnDetails?: boolean;
+  /** Restricts the types "Change type" offers. Defaults to all types. */
+  allowedTypes?: readonly string[];
 }
 
 export interface TransferValidationInput {
@@ -341,6 +357,7 @@ export function MobileActivityForm({
   open,
   onClose,
   startOnDetails,
+  allowedTypes,
 }: MobileActivityFormProps) {
   const { t } = useTranslation();
   // Sync stores a needs-review row as UNKNOWN, which has no editor here. Jumping
@@ -353,6 +370,13 @@ export function MobileActivityForm({
   const [currentStep, setCurrentStep] = useState(initialStep);
   // A conversion is two rows: the sheet form records and edits it.
   const [recordsConversion, setRecordsConversion] = useState(false);
+  // The sheet form also changes a saved row's type. It belongs to the row it was opened for.
+  const canChangeType =
+    Boolean(activity?.id) && !needsTypeSelection && !isConversionActivity(activity);
+  const storedType = mapActivityTypeToPicker(activity?.activityType, activity?.subtype);
+  const [typeChange, setTypeChange] = useState<
+    { activityId: string | undefined; type: PickerActivityType } | undefined
+  >(undefined);
   // True when an existing stored total is custom or after the user types in
   // the amount field. Owned here so step navigation cannot reset it before
   // submit reads it.
@@ -438,7 +462,9 @@ export function MobileActivityForm({
       // Saved charges arrive as strings: "0" opens empty too, so typing replaces it.
       fee: Number(activity?.fee) || undefined,
       tax: Number(activity?.tax) || undefined,
-      comment: activity?.comment ?? null,
+      ...chargeLineDefaults(activity, mobileChargeLineCategories(activity?.activityType)),
+      comment: editableNote(activity?.comment, activity) ?? null,
+      description: activity?.description ?? undefined,
       subtype: activity?.subtype ?? null,
       fxRate,
       assetId:
@@ -448,7 +474,7 @@ export function MobileActivityForm({
       ...(activity?.activityType === ActivityType.SELL &&
         !isOptionActivity &&
         activity.assetId && { existingAssetId: activity.assetId }),
-      activityDate: activity?.date ? new Date(activity.date) : new Date(),
+      activityDate: activity?.date ? new Date(activity.date) : currentMinute(),
       currency: activity?.currency ?? "",
       quoteMode:
         activity?.assetQuoteMode === QuoteMode.MANUAL ? QuoteMode.MANUAL : QuoteMode.MARKET,
@@ -498,7 +524,7 @@ export function MobileActivityForm({
 
     const nextDefaultValues = activity?.date
       ? defaultValues
-      : { ...defaultValues, activityDate: new Date() };
+      : { ...defaultValues, activityDate: currentMinute() };
 
     amountWasEdited.current = storedAmountIsCustom;
     incomeAmountTypedLast.current = "gross";
@@ -519,6 +545,17 @@ export function MobileActivityForm({
   useEffectOnChange(() => {
     if (form.getFieldState("activityType").isDirty) {
       amountWasEdited.current = false;
+      const categories = mobileChargeLineCategories(watchedActivityType);
+      if (!categories.includes("fee")) {
+        form.setValue("feeLines", undefined, { shouldDirty: true });
+      }
+      if (!categories.includes("tax")) {
+        form.setValue("taxLines", undefined, { shouldDirty: true });
+      }
+      // Dividend has no fee field; a previous type's fee must not stay hidden.
+      if (watchedActivityType === ActivityType.DIVIDEND && (form.getValues("fee") ?? 0) !== 0) {
+        form.setValue("fee", 0, { shouldDirty: true });
+      }
     }
   }, [form, watchedActivityType]);
   const effectiveAccounts =
@@ -531,14 +568,29 @@ export function MobileActivityForm({
   // A successful save resets the form and closes it itself; a failed one keeps the input.
   const { dirtyFields } = form.formState;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [unconfirmedType, setUnconfirmedType] = useState<PickerActivityType | undefined>(undefined);
+  // Kept while its confirmation closes, so the text doesn't change on the way out.
+  const [typeOnlyChange, setTypeOnlyChange] = useState<
+    { label: string; target: string } | undefined
+  >(undefined);
+  const [confirmsTypeOnlyChange, setConfirmsTypeOnlyChange] = useState(false);
   const closeSheet = () => {
     setCurrentStep(shouldStartOnDetails ? 2 : 1);
     form.reset(defaultValues);
     onClose?.();
   };
-  const handleOpenChange = (isOpen: boolean) => {
+  const handleOpenChange = (isOpen: boolean, details?: { reason: string; cancel: () => void }) => {
     if (isOpen) {
       onClose?.();
+      return;
+    }
+    // Escape (Android's Back) on the details step goes back to the type step, as
+    // the footer's Back does, instead of closing the sheet. Not while a save runs:
+    // its success resets the form, which would drop a type picked meanwhile.
+    const canStepBack = currentStep > 1 && !shouldStartOnDetails && !isLoading;
+    if (details?.reason === "escape-key" && canStepBack) {
+      details.cancel();
+      handleBack();
       return;
     }
     // Picking the type of a new activity alone is not worth asking about; anything
@@ -551,6 +603,27 @@ export function MobileActivityForm({
       return;
     }
     closeSheet();
+  };
+
+  // The sheet form starts from the saved row, so what was typed here would be lost.
+  const openTypeChange = (type: PickerActivityType) => {
+    form.reset(defaultValues);
+    amountWasEdited.current = storedAmountIsCustom;
+    incomeAmountTypedLast.current = "gross";
+    setTypeChange({ activityId: activity?.id, type });
+  };
+  const accountType = accounts.find(
+    (account) => account.value === activity?.accountId,
+  )?.accountType;
+  const handleTypeChange = (type: PickerActivityType) => {
+    // A cash row and a transfer hold the same fields, so only the type has to change.
+    const target = getTypeOnlyChange(activity, accountType, type);
+    if (target) {
+      const picked = CHANGEABLE_ACTIVITY_TYPES.find((option) => option.value === type);
+      setTypeOnlyChange({ label: picked ? t(picked.labelKey) : type, target });
+      setConfirmsTypeOnlyChange(true);
+    } else if (Object.keys(dirtyFields).length > 0) setUnconfirmedType(type);
+    else openTypeChange(type);
   };
 
   const isLoading =
@@ -577,6 +650,11 @@ export function MobileActivityForm({
         contractMultiplier: _multiplier,
         // Cash income's amount before tax is input only; the received amount is saved.
         grossAmount: _grossAmount,
+        // Fee and tax lines are saved as metadata below.
+        feeLines: _feeLines,
+        taxLines: _taxLines,
+        hadChargeLines: _hadChargeLines,
+        chargeLinesLocked: _chargeLinesLocked,
         id,
         ...submitData
       } = data as any;
@@ -634,6 +712,21 @@ export function MobileActivityForm({
       // For bonds: set instrument type
       if (_assetType === "bond") {
         submitData.symbolInstrumentType = submitData.symbolInstrumentType ?? "BOND";
+      }
+
+      // Only the types that show a lines editor save its lines.
+      const chargeCategories = mobileChargeLineCategories(submitData.activityType);
+      const chargesPatch =
+        chargeCategories.length > 0
+          ? chargeLinesMetadata({
+              feeLines: chargeCategories.includes("fee") ? _feeLines : undefined,
+              taxLines: chargeCategories.includes("tax") ? _taxLines : undefined,
+              hadChargeLines: _hadChargeLines,
+              chargeLinesLocked: _chargeLinesLocked,
+            })
+          : undefined;
+      if (chargesPatch) {
+        submitData.metadata = { ...submitData.metadata, ...chargesPatch };
       }
 
       // Ensure symbolQuoteCcy is set — manual/custom symbols leave it undefined
@@ -715,6 +808,7 @@ export function MobileActivityForm({
             sourceCurrency,
             destinationCurrency,
             notes: submitData.comment ?? null,
+            description: submitData.description,
             transferMode: "cash",
           });
 
@@ -733,6 +827,7 @@ export function MobileActivityForm({
           symbolQuoteCcy,
           symbolInstrumentType,
           assetMetadata,
+          description,
           ...sharedFields
         } = submitData as Record<string, unknown>;
 
@@ -779,6 +874,8 @@ export function MobileActivityForm({
 
           const transferOutActivity: ActivityUpdate = {
             ...sharedFields,
+            // Only the leg the form opened on: the other keeps its own text.
+            ...(id === transferOutId && { description }),
             id: transferOutId,
             accountId: submitData.accountId,
             activityType: ActivityType.TRANSFER_OUT,
@@ -788,6 +885,7 @@ export function MobileActivityForm({
 
           const transferInActivity: ActivityUpdate = {
             ...sharedFields,
+            ...(id === transferInId && { description }),
             id: transferInId,
             accountId: _toAccountId,
             activityType: ActivityType.TRANSFER_IN,
@@ -809,6 +907,7 @@ export function MobileActivityForm({
 
         const transferOutActivity: ActivityCreate = {
           ...sharedFields,
+          description,
           accountId: submitData.accountId,
           activityType: ActivityType.TRANSFER_OUT,
           currency: fromAccount?.currency,
@@ -818,6 +917,7 @@ export function MobileActivityForm({
 
         const transferInActivity: ActivityCreate = {
           ...sharedFields,
+          description,
           accountId: _toAccountId,
           activityType: ActivityType.TRANSFER_IN,
           currency: toAccount?.currency,
@@ -938,12 +1038,10 @@ export function MobileActivityForm({
       setCurrentStep(initialStep);
     } catch (error) {
       if (isActivityEditCancelled(error)) return;
-      toast.error(t("activity:mobile_form.save_failed"), {
-        description: extractErrorMessage(error, t),
-      });
-      logger.error(
-        `Mobile Activity Form Submit Error: ${JSON.stringify({ error, formValues: form.getValues() })}`,
-      );
+      const message = extractErrorMessage(error, t);
+      toast.error(t("activity:mobile_form.save_failed"), { description: message });
+      // The form values are the user's financial data; keep them out of the log.
+      logger.error(`Mobile Activity Form Submit Error (${data.activityType}): ${message}`);
       return;
     }
   };
@@ -1048,6 +1146,23 @@ export function MobileActivityForm({
     );
   }
 
+  if (canChangeType && typeChange && typeChange.activityId === activity?.id) {
+    return (
+      <ActivityForm
+        accounts={accounts}
+        transferAccounts={transferAccounts}
+        activity={activity}
+        open={open}
+        onClose={() => {
+          setTypeChange(undefined);
+          onClose?.();
+        }}
+        allowedTypes={allowedTypes}
+        phoneTypeChange={{ type: typeChange.type, onKeep: () => setTypeChange(undefined) }}
+      />
+    );
+  }
+
   return (
     <>
       <Sheet open={open} onOpenChange={handleOpenChange}>
@@ -1090,14 +1205,23 @@ export function MobileActivityForm({
             </div>
           </SheetHeader>
 
-          {/* The header floats over this scroll area, which starts below it. */}
-          <div className="min-h-0 flex-auto scroll-pt-(--sheet-header-height) overflow-y-auto pt-(--sheet-header-height)">
-            <div className="p-4">
-              <CashActivityReclassification
-                activity={activity}
-                onSuccess={onClose}
-                disabled={isLoading}
-              />
+          {/* The header floats over this scroll area, which starts below it and is isolated
+              so nothing in it shows above the header. The bottom
+              scroll padding keeps the message under a field focused on Add Activity in view. */}
+          <div className="isolate min-h-0 flex-auto scroll-pt-(--sheet-header-height) scroll-pb-12 overflow-y-auto pt-(--sheet-header-height)">
+            {/* Each step pads itself: what scrolls it would cut its cards' shadows otherwise. */}
+            <div>
+              {/* The type field below covers this, except for a row that has no type yet. */}
+              {!canChangeType && (
+                <div className="px-4 pt-4 empty:hidden">
+                  <CashActivityReclassification
+                    activity={activity}
+                    accountType={accountType}
+                    onSuccess={onClose}
+                    disabled={isLoading}
+                  />
+                </div>
+              )}
               <Form {...form}>
                 <form onSubmit={handleValidatedSubmit} className="flex flex-col">
                   <MobileActivitySteps
@@ -1109,6 +1233,18 @@ export function MobileActivityForm({
                     amountWasEdited={amountWasEdited}
                     incomeAmountTypedLast={incomeAmountTypedLast}
                     onSelectConversion={() => setRecordsConversion(true)}
+                    typeField={
+                      canChangeType && activity && storedType ? (
+                        <ActivityTypeField
+                          activity={activity}
+                          accountType={accountType}
+                          allowedTypes={allowedTypes}
+                          value={storedType}
+                          onChange={handleTypeChange}
+                          disabled={isLoading}
+                        />
+                      ) : undefined
+                    }
                   />
                 </form>
               </Form>
@@ -1168,6 +1304,27 @@ export function MobileActivityForm({
         onOpenChange={setConfirmDiscard}
         onDiscard={closeSheet}
       />
+      <DiscardChangesDialog
+        open={unconfirmedType !== undefined}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setUnconfirmedType(undefined);
+        }}
+        onDiscard={() => {
+          if (unconfirmedType) openTypeChange(unconfirmedType);
+        }}
+      />
+      {activity && typeOnlyChange && (
+        <CashReclassificationDialog
+          activity={activity}
+          target={typeOnlyChange.target}
+          title={t("activity:cash_reclassification.action", {
+            type: typeOnlyChange.label,
+          })}
+          open={confirmsTypeOnlyChange}
+          onOpenChange={setConfirmsTypeOnlyChange}
+          onSuccess={closeSheet}
+        />
+      )}
     </>
   );
 }

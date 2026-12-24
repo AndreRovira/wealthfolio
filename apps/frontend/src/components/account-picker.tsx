@@ -1,4 +1,3 @@
-import type { TFunction } from "i18next";
 import { useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -18,8 +17,8 @@ import {
   useInSheetNavigation,
 } from "@wealthfolio/ui";
 
+import { accountTypeGroupLabel } from "@/components/account-type-group-label";
 import { AccountTypeIconTile } from "@/components/account-type-icon";
-import { PORTFOLIO_ACCOUNT_TYPE } from "@/lib/constants";
 
 export interface AccountPickerOption {
   value: string;
@@ -28,21 +27,10 @@ export interface AccountPickerOption {
   accountType?: string;
   /** The account's group; accounts without one sit under their type. */
   group?: string | null;
+  /** The account's institution, whose logo stands in for a missing account logo. */
+  platformId?: string | null;
   /** Extra attributes for the option, such as test hooks. */
   itemProps?: Record<`data-${string}`, string>;
-}
-
-const TYPE_LABEL_KEYS: Record<string, string> = {
-  [PORTFOLIO_ACCOUNT_TYPE]: "common:component.account_type_portfolio",
-  SECURITIES: "common:component.account_type_securities",
-  CASH: "common:component.account_type_cash",
-  CREDIT_CARD: "common:component.account_type_credit_card",
-  CRYPTOCURRENCY: "common:component.account_type_cryptocurrency",
-};
-
-/** An account type's name, as account lists head their groups. */
-export function accountTypeLabel(t: TFunction, accountType: string): string {
-  return t(TYPE_LABEL_KEYS[accountType] ?? "common:component.account_type_other");
 }
 
 /**
@@ -94,7 +82,7 @@ export function AccountPicker({
     }
   };
 
-  const groups = groupOptions(options, (type) => accountTypeLabel(t, type));
+  const groups = groupOptions(options, (type) => accountTypeGroupLabel(type, t));
 
   const list = (
     <Command className={inSheet ? "h-auto min-h-0 flex-1 rounded-none bg-transparent" : undefined}>
@@ -120,7 +108,13 @@ export function AccountPicker({
                 }}
                 className="flex items-center gap-2"
               >
-                {option.accountType && <AccountTypeIconTile accountType={option.accountType} />}
+                {option.accountType && (
+                  <AccountTypeIconTile
+                    accountType={option.accountType}
+                    accountId={option.value}
+                    platformId={option.platformId}
+                  />
+                )}
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
                 {option.currency && (
                   <span className="text-muted-foreground shrink-0 text-xs">{option.currency}</span>

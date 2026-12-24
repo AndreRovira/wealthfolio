@@ -238,7 +238,10 @@ export function OverviewActivityCard({ ref }: { ref?: Ref<{ openAddForm: () => v
                         )}
                       >
                         {display.sign === "+" ? "+" : display.sign && "−"}
-                        <PrivacyAmount value={Math.abs(display.safeAmount)} currency={a.currency} />
+                        <PrivacyAmount
+                          value={Math.abs(display.safeAmount ?? 0)}
+                          currency={a.currency}
+                        />
                       </div>
                     </div>
                     <div className="text-muted-foreground text-2xs flex flex-wrap items-center gap-x-1.5">

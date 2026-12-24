@@ -2,6 +2,14 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { QueryKeys } from "@/lib/query-keys";
 
+/** Fork: envelopes, savings and the reconcile read the same activities and categories. */
+export const FORK_SPENDING_KEYS = [
+  "spending_envelopes",
+  "spending_savings",
+  "spending_reconcile_valuations",
+  "spending_fx_pending",
+] as const;
+
 /**
  * Invalidate every spending-related query when an underlying activity, category
  * assignment, event, rule, or budget change happens.
@@ -19,13 +27,10 @@ export function invalidateSpendingCaches(qc: QueryClient, opts: { skip?: readonl
     QueryKeys.SPENDING_BUDGET,
     QueryKeys.SPENDING_INSIGHT,
     QueryKeys.SPENDING_EVENTS,
-    // Fork: envelopes, savings and the reconcile read the same activities and categories.
-    "spending_envelopes",
-    "spending_savings",
-    "spending_reconcile_valuations",
-    "spending_fx_pending",
+    QueryKeys.SPENDING_PAYEES,
+    QueryKeys.SPENDING_SUBSCRIPTIONS,
   ];
-  for (const key of keys) {
+  for (const key of [...keys, ...FORK_SPENDING_KEYS]) {
     if (skip.has(key)) continue;
     qc.invalidateQueries({ queryKey: [key] });
   }

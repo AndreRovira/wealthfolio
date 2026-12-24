@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import { DashboardCard } from "@/components/dashboard-card";
+import { DashboardSectionLink } from "@/components/dashboard-section";
 import { cn } from "@/lib/utils";
 import {
   Icons,
@@ -248,7 +249,7 @@ export function BudgetLineChartCard({
       >
         <p className="text-muted-foreground text-sm">{t("spending:budgetChart.noTarget")}</p>
         <Link
-          to={`/spending/budget/targets?month=${monthKey}`}
+          to={`/spending/budget?month=${monthKey}`}
           className="text-foreground mt-2 inline-flex text-xs underline-offset-4 hover:underline"
         >
           {t("spending:budgetChart.setBudget")}
@@ -455,7 +456,11 @@ export function BudgetLineChartCard({
           </div>
         )}
       </div>
-      <div className="text-muted-foreground/70 text-2xs mt-1 flex justify-between tabular-nums">
+      {/* The plot runs left to right in every language, so its day axis does too. */}
+      <div
+        dir="ltr"
+        className="text-muted-foreground/70 text-2xs mt-1 flex justify-between tabular-nums"
+      >
         <span>{t("spending:budgetChart.dayN", { day: 1 })}</span>
         <span>{t("spending:budgetChart.dayN", { day: daysInMonth })}</span>
       </div>
@@ -534,7 +539,7 @@ export function BudgetLineChartCard({
         ) : (
           <div
             data-no-swipe-drag
-            className="-mx-1 flex min-w-0 touch-pan-x [scrollbar-width:none] gap-3 !overflow-x-auto overscroll-x-contain px-1 pb-1 [-webkit-overflow-scrolling:touch] [&::-webkit-scrollbar]:hidden"
+            className="scrollbar-hide -mx-1 flex min-w-0 touch-pan-x gap-3 !overflow-x-auto overscroll-x-contain px-1 pb-1 [-webkit-overflow-scrolling:touch]"
             style={{
               maskImage: "linear-gradient(to right, black calc(100% - 32px), transparent 100%)",
               WebkitMaskImage:
@@ -687,24 +692,13 @@ function BudgetCardHeaderActions({
 const BudgetManageLink = ({ monthKey }: { monthKey: string }) => {
   const { t } = useTranslation();
   return (
-    <span className="flex items-center gap-3">
-      <Link
-        to="/spending/envelopes"
-        className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline"
-      >
-        {t("spending:envelopes.heading")}
-      </Link>
-      <Link
-        to={`/spending/budget/targets?month=${monthKey}`}
-        className="text-muted-foreground hover:text-foreground text-xs underline-offset-4 hover:underline"
-      >
-        {t("spending:budgetChart.manage")}
-      </Link>
-    </span>
+    <DashboardSectionLink to={`/spending/budget?month=${monthKey}`}>
+      {t("spending:budgetChart.manage")}
+    </DashboardSectionLink>
   );
 };
 
-function BudgetRing({
+export function BudgetRing({
   ring,
   currency,
   activityRange,
@@ -745,7 +739,7 @@ function BudgetRing({
       to={`/activities?tab=spending&category=${encodeURIComponent(ring.categoryId)}&from=${
         activityRange.from
       }&to=${activityRange.to}`}
-      className="hover:bg-muted/40 flex w-16 shrink-0 flex-col items-center gap-1 rounded-md px-1 py-1 transition-colors"
+      className="hover:bg-muted/40 flex w-20 min-w-0 shrink-0 flex-col items-center gap-1 rounded-md px-1 py-1 transition-colors"
       title={`${ring.name}: ${
         isBalanceHidden
           ? "•••• / ••••"
@@ -781,7 +775,10 @@ function BudgetRing({
           <CategoryIcon icon={ring.icon} fallback={ring.name} className="h-5 w-5" />
         </div>
       </div>
-      <div className="text-foreground text-xs font-semibold tabular-nums">
+      <div
+        className="text-foreground max-w-full truncate text-xs font-semibold whitespace-nowrap tabular-nums"
+        title={isBalanceHidden ? undefined : formatting.formatAmount(displayAmount, currency)}
+      >
         {isBalanceHidden ? "••••" : formatting.formatCompactAmount(displayAmount, currency)}
       </div>
       <div

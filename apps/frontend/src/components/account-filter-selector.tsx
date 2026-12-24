@@ -139,7 +139,6 @@ function AccountScopeCommand({
   commandClassName,
   listClassName,
   itemClassName,
-  groupClassName,
   footerClassName,
   portfoliosOnly = false,
   showAddPortfolio = false,
@@ -147,14 +146,19 @@ function AccountScopeCommand({
   t,
 }: {
   value: AccountScope;
-  accounts: { id: string; name: string; currency: string; accountType?: string }[];
+  accounts: {
+    id: string;
+    name: string;
+    currency: string;
+    accountType?: string;
+    platformId?: string | null;
+  }[];
   portfolios: { id: string; name: string }[];
   onSelect: (filter: AccountScope) => void;
   onToggleAccount: (accountId: string) => void;
   commandClassName?: string;
   listClassName?: string;
   itemClassName?: string;
-  groupClassName?: string;
   footerClassName?: string;
   portfoliosOnly?: boolean;
   showAddPortfolio?: boolean;
@@ -171,7 +175,7 @@ function AccountScopeCommand({
       <CommandList className={listClassName}>
         <CommandEmpty>{t("common:component.no_results")}</CommandEmpty>
 
-        <CommandGroup className={groupClassName}>
+        <CommandGroup>
           <CommandItem className={itemClassName} onSelect={() => onSelect({ type: "all" })}>
             <IconTile icon={Icons.Wallet} />
             <span className="min-w-0 flex-1 truncate">{t("common:component.all_accounts")}</span>
@@ -182,7 +186,7 @@ function AccountScopeCommand({
         </CommandGroup>
 
         {portfolios.length > 0 && (
-          <CommandGroup heading={t("common:component.portfolios")} className={groupClassName}>
+          <CommandGroup heading={t("common:component.portfolios")}>
             {portfolios.map((p) => (
               <CommandItem
                 key={p.id}
@@ -207,7 +211,7 @@ function AccountScopeCommand({
         )}
 
         {!portfoliosOnly && accounts.length > 0 && (
-          <CommandGroup heading={t("common:component.accounts")} className={groupClassName}>
+          <CommandGroup heading={t("common:component.accounts")}>
             {accounts.map((a) => {
               const checked = isAccountChecked(value, a.id);
               return (
@@ -218,7 +222,11 @@ function AccountScopeCommand({
                   className={itemClassName}
                   onSelect={() => onToggleAccount(a.id)}
                 >
-                  <AccountTypeIconTile accountType={a.accountType} />
+                  <AccountTypeIconTile
+                    accountType={a.accountType}
+                    accountId={a.id}
+                    platformId={a.platformId}
+                  />
                   <span className="min-w-0 flex-1 truncate">{a.name}</span>
                   <span data-slot="account-meta" className="text-muted-foreground shrink-0 text-xs">
                     {a.currency}
@@ -394,15 +402,7 @@ export function AccountScopeSelector({
           />
         }
       />
-      <PopoverContent
-        className={cn(
-          "w-80 p-0",
-          portfoliosOnly &&
-            "bg-card border-border/50 overflow-hidden rounded-2xl shadow-lg backdrop-blur-xl dark:border-white/10",
-        )}
-        align="end"
-        sideOffset={8}
-      >
+      <PopoverContent className="w-80 p-0" align="end" sideOffset={8}>
         <AccountScopeCommand
           value={value}
           accounts={accounts}
@@ -411,17 +411,8 @@ export function AccountScopeSelector({
           onToggleAccount={toggleAccount}
           t={t}
           {...portfolioActions}
-          commandClassName={
-            portfoliosOnly ? "bg-card rounded-none [&_[data-cmdk-input-wrapper]]:px-6" : undefined
-          }
-          listClassName={portfoliosOnly ? "px-3 pt-3" : undefined}
-          groupClassName={portfoliosOnly ? "p-0" : undefined}
-          footerClassName="px-3 pb-4"
-          itemClassName={
-            portfoliosOnly
-              ? "cursor-pointer gap-4 rounded-xl px-3 py-3 text-base font-medium transition-colors duration-150 [&_svg]:size-5"
-              : "py-2"
-          }
+          footerClassName="px-1 pb-1"
+          itemClassName="gap-2.5 px-3 py-2"
         />
       </PopoverContent>
     </Popover>

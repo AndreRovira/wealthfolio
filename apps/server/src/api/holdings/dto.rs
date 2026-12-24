@@ -53,6 +53,13 @@ pub struct AssetHoldingsQuery {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetHoldingsFilterBody {
+    pub asset_id: String,
+    pub filter: AccountScope,
+}
+
+#[derive(Deserialize)]
 pub struct AssetLotsQuery {
     #[serde(rename = "assetId")]
     pub asset_id: String,
@@ -77,6 +84,9 @@ pub struct HistoryFilterBody {
     pub start_date: Option<String>,
     #[serde(rename = "endDate")]
     pub end_date: Option<String>,
+    /// Also covers liability accounts, such as credit cards.
+    #[serde(rename = "includeLiabilities", default)]
+    pub include_liabilities: bool,
 }
 
 #[derive(Deserialize)]

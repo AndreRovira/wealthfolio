@@ -12,12 +12,12 @@ import { Account, TrackingMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Icons, type Icon } from "@wealthfolio/ui";
 import { getAccountTypeIcon } from "@/lib/account-type-icons";
+import { accountTypeGroupLabel } from "@/components/account-type-group-label";
 import { Fragment, forwardRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
 import { Skeleton } from "@wealthfolio/ui/components/ui/skeleton";
-import { accountTypeLabel } from "@/components/account-picker";
 import { useAccounts } from "@/hooks/use-accounts";
 import { usePortfolios } from "@/hooks/use-portfolios";
 import { useSettings } from "@/hooks/use-settings";
@@ -303,7 +303,7 @@ export const AccountSelector = forwardRef<HTMLButtonElement, AccountSelectorProp
                       >
                         <p className="text-xs font-medium">{selectedAccount.name}</p>
                         <p className="text-muted-foreground text-xs">
-                          {selectedAccount.accountType}
+                          {accountTypeGroupLabel(selectedAccount.accountType, t)}
                         </p>
                       </motion.div>
                     ) : (
@@ -492,7 +492,7 @@ export const AccountSelector = forwardRef<HTMLButtonElement, AccountSelectorProp
                         {showPortfolios && !hasPortfolioGroup && portfoliosGroup}
                         {sortedGroups.map(([type, typeAccounts]) => (
                           <Fragment key={type}>
-                            <CommandGroup heading={accountTypeLabel(t, type)}>
+                            <CommandGroup heading={accountTypeGroupLabel(type, t)}>
                               {typeAccounts.map((account) => {
                                 const IconComponent = getAccountTypeIcon(account.accountType);
                                 return (

@@ -98,6 +98,9 @@ export function useAutoTradeFees(
     };
     for (const field of ["fee", "tax"] as const) {
       if (now[field] !== filled.current[field]) continue;
+      // A total broken down into charge lines is the sum of its lines, not a percentage.
+      const lines = form.getValues(`${field}Lines`);
+      if (Array.isArray(lines) && lines.length > 0) continue;
       filled.current[field] = next[field];
       if (next[field] !== now[field]) form.setValue(field, next[field], { shouldDirty: true });
     }

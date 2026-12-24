@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ResponsiveSelect } from "@wealthfolio/ui/components/ui/responsive-select";
+import { SearchableSelect } from "@wealthfolio/ui/components/common/searchable-select";
 import { DatePickerInput } from "@wealthfolio/ui/components/ui/date-picker-input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@wealthfolio/ui/components/ui/sheet";
 import { SheetNavigation, SheetScreen } from "@wealthfolio/ui/components/ui/sheet-navigation";
@@ -110,6 +111,60 @@ describe("SheetNavigation", () => {
     );
     expect(screen.getByText("Form")).toBeInTheDocument();
     expect(document.querySelector('[data-slot="sheet-navigation-layer"]')).toBeNull();
+  });
+});
+
+describe("SearchableSelect in a phone form's sheet", () => {
+  it("finds and selects an option whose value is empty", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(
+      <SheetNavigation>
+        <SearchableSelect
+          aria-label="Exchange"
+          options={[
+            { value: "", label: "No exchange" },
+            { value: "XNAS", label: "Nasdaq (XNAS)" },
+          ]}
+          value="XNAS"
+          onValueChange={onValueChange}
+        />
+      </SheetNavigation>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Exchange" }));
+    await user.keyboard("no ex");
+    const none = screen.getByRole("option", { name: "No exchange" });
+    expect(none).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Enter}");
+
+    expect(onValueChange).toHaveBeenCalledWith("");
+  });
+
+  it("keeps the keyboard closed while a finger scrolls the list", async () => {
+    const user = userEvent.setup();
+    render(
+      <SheetNavigation>
+        <SearchableSelect
+          aria-label="Category"
+          options={[
+            { value: "food", label: "Food" },
+            { value: "rent", label: "Rent" },
+            { value: "travel", label: "Travel" },
+          ]}
+          value="food"
+          onValueChange={vi.fn()}
+        />
+      </SheetNavigation>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Category" }));
+    const search = screen.getByRole("combobox");
+    expect(search).not.toHaveFocus();
+
+    // A touch scroll sends pointermove to the rows it passes over.
+    fireEvent.pointerMove(screen.getByRole("option", { name: "Travel" }));
+    expect(search).not.toHaveFocus();
   });
 });
 
@@ -324,13 +379,15 @@ describe("SheetScreen search list on touch", () => {
     const picker = await screen.findByRole("dialog", { name: "Select account" });
     const search = within(picker).getByPlaceholderText("Search");
     if (focusSearch) expect(search).toHaveFocus();
-    else expect(picker.querySelector("[cmdk-root]")).toHaveFocus();
+    else expect(picker.querySelector("[cmdk-list]")).toHaveFocus();
 
     fireEvent.pointerMove(within(picker).getByRole("option", { name: "Visa" }), {
       pointerType: "touch",
     });
 
-    expect(picker).toHaveFocus();
+    // The search loses focus to the screen; a focused list never gave it any.
+    if (focusSearch) expect(picker).toHaveFocus();
+    expect(search).not.toHaveFocus();
   });
 
   // Closing the keyboard mid-tap moves the rows, and the tap landed on the row above.

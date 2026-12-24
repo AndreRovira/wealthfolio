@@ -575,6 +575,8 @@ impl EnvelopeService {
         self.activity_service
             .update_activity(ActivityUpdate {
                 unlink_transfer_pair_id: None,
+                unlink_transfer_group_id: None,
+                retype: false,
                 split_review: None,
                 id: existing.id.clone(),
                 account_id: existing.account_id.clone(),
@@ -592,7 +594,9 @@ impl EnvelopeService {
                 amount: Some(existing.amount),
                 status: Some(existing.status.clone()),
                 needs_review: Some(existing.needs_review),
-                notes: existing.notes.clone(),
+                // These two are patches: omitted, the stored text stays.
+                notes: None,
+                description: None,
                 fx_rate: Some(existing.fx_rate),
                 metadata: Some(patch),
             })
