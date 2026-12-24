@@ -1619,6 +1619,7 @@
     "thisPeriod": "Esta quincena",
     "of": "de",
     "short": "falta",
+    "surplus": "sobra",
     "linkedCount_many": "{{count}} categorías ligadas",
     "ready": "listo",
     "readyCount_one": "{{count}} pago listo",

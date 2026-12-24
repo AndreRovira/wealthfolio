@@ -1526,6 +1526,7 @@
     "thisPeriod": "This quincena",
     "of": "of",
     "short": "short",
+    "surplus": "surplus",
     "ready": "ready",
     "readyCount_one": "{{count}} bill ready",
     "readyCount_other": "{{count}} bills ready",

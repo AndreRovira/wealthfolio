@@ -1526,6 +1526,7 @@
     "thisPeriod": "本半月",
     "of": "／",
     "short": "不足",
+    "surplus": "過剩",
     "ready": "就緒",
     "readyCount_one": "{{count}} 筆帳單就緒",
     "readyCount_other": "{{count}} 筆帳單就緒",
