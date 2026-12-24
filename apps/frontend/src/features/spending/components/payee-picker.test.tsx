@@ -64,6 +64,24 @@ it("says to type when more payees match than it lists", async () => {
   expect(screen.getByText("Payee 100")).toBeInTheDocument();
 });
 
+it("opens and searches from letters typed on the field, and starts empty the next time", async () => {
+  mocks.count = 12;
+  const user = renderPicker(
+    <PayeePopover canCreate onSelect={onSelect} trigger={<button type="button">Open</button>} />,
+  );
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
+  await user.keyboard("payee 011");
+  const search = await screen.findByPlaceholderText(/payee/i);
+  expect(search).toHaveValue("payee 011");
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+  await user.click(screen.getByRole("option", { name: /Payee 011/ }));
+  expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "p-11" }));
+
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  expect(await screen.findByPlaceholderText(/payee/i)).toHaveValue("");
+});
+
 it("has no hint when every match is listed", async () => {
   mocks.count = 100;
   const user = renderPicker();

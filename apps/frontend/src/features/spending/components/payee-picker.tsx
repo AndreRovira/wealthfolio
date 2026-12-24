@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -54,6 +54,9 @@ interface PayeeCommandProps {
   onResume?: () => void;
   /** Fills a phone's sheet instead of sizing itself for a popover. */
   fillsSheet?: boolean;
+  /** The search text, when whoever shows the list holds it. */
+  search?: string;
+  onSearchChange?: (search: string) => void;
 }
 
 /** The searchable list of payees, for any popover or sheet. */
@@ -66,11 +69,15 @@ export function PayeeCommand({
   onClear,
   onResume,
   fillsSheet = false,
+  search: heldSearch,
+  onSearchChange,
 }: PayeeCommandProps) {
   const { t } = useTranslation();
   const compareNames = useNameComparator();
   const { data: payees = [], isLoading } = usePayees();
-  const [search, setSearch] = useState("");
+  const [ownSearch, setOwnSearch] = useState("");
+  const search = heldSearch ?? ownSearch;
+  const setSearch = onSearchChange ?? setOwnSearch;
 
   const sorted = useMemo(
     () => [...payees].sort((a, b) => compareNames(a.name, b.name)),
@@ -228,16 +235,37 @@ export function PayeePopover({
   const { t } = useTranslation();
   const isMobile = useIsMobileViewport();
   const inSheetNavigation = useInSheetNavigation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const [search, setSearch] = useState("");
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    if (!next) setSearch("");
+  };
   const closing = <Args extends unknown[]>(action: (...args: Args) => void) => {
     return (...args: Args) => {
       setOpen(false);
       action(...args);
     };
   };
+  // Typing on the closed trigger opens the list with that text as the search,
+  // as the account and category fields do: Tab, letters, Enter.
+  const openFromKey = (e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowDown" && !open) {
+      e.preventDefault();
+      setOpen(true);
+    } else if (e.key.length === 1 && e.key !== " ") {
+      // Keys that land before the search box takes focus still count.
+      e.preventDefault();
+      setSearch((prev) => (open ? prev + e.key : e.key));
+      setOpenState(true);
+    }
+  };
   const list = (
     <PayeeCommand
       {...command}
+      search={search}
+      onSearchChange={setSearch}
       fillsSheet={isMobile || inSheetNavigation}
       onSelect={closing(onSelect)}
       onClear={onClear && closing(onClear)}
@@ -276,7 +304,7 @@ export function PayeePopover({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={trigger} />
+      <PopoverTrigger render={trigger} onKeyDown={openFromKey} />
       <PopoverContent className="w-70 p-0" align="start">
         {list}
       </PopoverContent>
