@@ -106,7 +106,8 @@ export function MsiConvertDialog({
 
   const count = Number(months);
   const solvedMonthly = chosen
-    ? Math.ceil((chosen.amount * 100) / Math.max(1, count || 1)) / 100
+    ? // Whole cents first: 1200.03 * 100 is 120003.00000000001, a cent too many.
+      Math.ceil(Math.round(chosen.amount * 100) / Math.max(1, count || 1)) / 100
     : 0;
   const monthly = monthlyTyped ? Number(monthlyTyped) : solvedMonthly;
   // The server refuses an instalment that does not settle the charge in exactly `months`.

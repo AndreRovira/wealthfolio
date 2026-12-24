@@ -17,7 +17,12 @@ import {
 import { SwipablePage, type SwipablePageView } from "@/components/page";
 import { cn } from "@/lib/utils";
 
-import { getIncomePlan, saveIncomePlan, type IncomePlanDocument } from "../adapters/income-plan";
+import {
+  getIncomePlan,
+  saveIncomePlan,
+  type IncomePlanDocument,
+  PLAN_KEY,
+} from "../adapters/income-plan";
 import { FxPendingCard } from "../components/fx-pending-card";
 import { LoadFailed } from "../components/load-failed";
 import { PaycheckPlanCard } from "../components/paycheck-plan-card";
@@ -45,7 +50,7 @@ import {
 } from "../types/envelopes";
 
 const CARD = "bg-card border-border/60 rounded-xl border shadow-sm";
-const PLAN_KEY = "spending_income_plan";
+const NO_ENVELOPE = "none";
 const BLOCKS: PlanBlock[] = ["gross", "net", "base"];
 const SAVINGS_BLOCKS: PlanBlock[] = ["savings"];
 const BASES: PlanBasis[] = ["quincena", "monthly", "annual"];
@@ -71,7 +76,8 @@ function usePlanExternals(
   doc: IncomePlanDocument | undefined,
   snapshot: EnvelopeSnapshot | undefined,
 ) {
-  const cash = useReconcile().data?.cash;
+  const reconcile = useReconcile();
+  const cash = reconcile.data?.cash;
   const rates = doc?.liquidity?.rates;
   const liquid = useMemo<LiquidRow[]>(
     () =>
@@ -89,7 +95,9 @@ function usePlanExternals(
     () => planExternals(snapshot, liquidityYield(liquid).income),
     [snapshot, liquid],
   );
-  return { liquid, external };
+  // Before the balances arrive the yield reads as zero, and a save then
+  // would store a paycheck short by it.
+  return { liquid, external, ready: cash !== undefined && snapshot !== undefined, reconcile };
 }
 
 /** The plan page: the spreadsheet's income block, the paycheck split, and bills annualized. */
@@ -103,11 +111,17 @@ export default function SpendingPlanPage() {
   // Unsaved edits live above the tabs, so moving to another tab keeps them.
   const [draft, setDraft] = useState<IncomePlanDocument | null>(null);
   const doc = draft ?? saved;
-  const { liquid, external } = usePlanExternals(doc, snapshot.data);
+  const { liquid, external, ready, reconcile } = usePlanExternals(doc, snapshot.data);
   const save = useMutation({
-    mutationFn: (sent: IncomePlanDocument) => saveIncomePlan(sent, external),
+    // The tolerance and tax envelope save on their own; a draft started
+    // before such a save must not bring the old ones back.
+    mutationFn: (sent: IncomePlanDocument) =>
+      saveIncomePlan({ ...sent, reconcile: saved?.reconcile ?? sent.reconcile }, external),
     onSuccess: (_res, sent) => {
-      qc.setQueryData([PLAN_KEY], sent);
+      qc.setQueryData([PLAN_KEY], (old: IncomePlanDocument | undefined) => ({
+        ...sent,
+        reconcile: old?.reconcile ?? sent.reconcile,
+      }));
       // Edits typed while the save was on its way stay as the draft.
       setDraft((d) => (d === sent ? null : d));
       void qc.invalidateQueries({ queryKey: [PLAN_KEY] });
@@ -119,16 +133,21 @@ export default function SpendingPlanPage() {
   });
 
   const loading = <Skeleton className="h-40 w-full" />;
-  const failed = planQuery.isError || snapshot.isError;
-  const pane = (ready: unknown, render: () => ReactNode) =>
+  // Only with nothing to show: a failed refresh keeps the tabs and their draft.
+  const failed =
+    (planQuery.isError && !saved) ||
+    (snapshot.isError && !snapshot.data) ||
+    (reconcile.isError && !ready);
+  const pane = (loaded: unknown, render: () => ReactNode) =>
     failed ? (
       <LoadFailed
         onRetry={() => {
           void planQuery.refetch();
           void snapshot.refetch();
+          reconcile.refetch();
         }}
       />
-    ) : ready ? (
+    ) : loaded ? (
       render()
     ) : (
       loading
@@ -140,7 +159,7 @@ export default function SpendingPlanPage() {
         saved={saved!}
         savings={savings}
         dirty={draft !== null}
-        saving={save.isPending}
+        saving={save.isPending || !ready}
         external={external}
         liquid={liquid}
         currency={snapshot.data?.currency ?? "MXN"}
@@ -1258,10 +1277,14 @@ function ReconcileTab({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { data, isLoading } = useReconcile();
+  const envelopes = useEnvelopeSnapshot().data?.envelopes ?? [];
   const [tolerance, setTolerance] = useState(String(plan.reconcile?.tolerance ?? 1));
-  const saveTolerance = useMutation({
-    mutationFn: () =>
-      saveIncomePlan({ ...plan, reconcile: { tolerance: Number(tolerance) || 0 } }, external),
+  const saveReconcile = useMutation({
+    mutationFn: (patch: Partial<NonNullable<IncomePlanDocument["reconcile"]>>) =>
+      saveIncomePlan(
+        { ...plan, reconcile: { tolerance: 1, ...plan.reconcile, ...patch } },
+        external,
+      ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: [PLAN_KEY] }),
     onError: () => toast.error(t("spending:plan.saveFailed")),
   });
@@ -1329,8 +1352,8 @@ function ReconcileTab({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => saveTolerance.mutate()}
-            disabled={saveTolerance.isPending}
+            onClick={() => saveReconcile.mutate({ tolerance: Number(tolerance) || 0 })}
+            disabled={saveReconcile.isPending}
           >
             {t("common:save")}
           </Button>
@@ -1346,6 +1369,23 @@ function ReconcileTab({
         })}
         {line(t("spending:reconcile.cardDebt"), data.cardDebt, { minus: true })}
         {line(t("spending:reconcile.float"), data.float, { strong: true })}
+        <div className="flex items-center gap-2 pt-2">
+          <span className="text-muted-foreground text-xs">
+            {t("spending:reconcile.taxEnvelope")}
+          </span>
+          <ResponsiveSelect
+            value={data.taxEnvelopeId ?? NO_ENVELOPE}
+            onValueChange={(id) =>
+              saveReconcile.mutate({ taxEnvelopeId: id === NO_ENVELOPE ? null : id })
+            }
+            options={[
+              { value: NO_ENVELOPE, label: t("spending:envelopes.noPot") },
+              ...envelopes.map((e) => ({ value: e.envelope.id, label: e.envelope.name })),
+            ]}
+            disabled={saveReconcile.isPending}
+            triggerClassName="h-7 w-48 text-xs"
+          />
+        </div>
       </section>
       <section className={cn(CARD, "space-y-1 p-4")}>
         <h3 className="text-foreground mb-2 text-sm font-semibold">

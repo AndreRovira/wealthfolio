@@ -37,8 +37,11 @@ export interface IncomePlan {
 /** Quincenas per basis. */
 export const BASIS_FACTOR: Record<PlanBasis, number> = { quincena: 1, monthly: 2, annual: 24 };
 
-/** Cents, halves away from zero on both sides (Math.round sends -0.005 to 0). */
-export const round2 = (v: number) => (Math.sign(v) * Math.round(Math.abs(v) * 100)) / 100;
+/**
+ * Cents, halves away from zero on both sides (Math.round sends -0.005 to 0).
+ * The nudge is for binary floats: 1.005 * 100 is 100.49999999999999.
+ */
+export const round2 = (v: number) => (Math.sign(v) * Math.round(Math.abs(v) * 100 + 1e-7)) / 100;
 
 export interface PlanValue {
   /** Value in the line's own basis, as computed. */

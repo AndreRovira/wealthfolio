@@ -35,7 +35,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { getIncomePlan } from "@/features/spending/adapters/income-plan";
+import { getIncomePlan, PLAN_KEY } from "@/features/spending/adapters/income-plan";
 import { AccountType } from "@/lib/constants";
 
 import { useBalanceUpdate, type BalanceUpdateKind } from "./use-balance-update";
@@ -101,7 +101,7 @@ export function CashBalanceDialog({
   // A balance that grew by itself is interest where the plan gives the
   // account a yield, and in a brokerage account, whose idle cash sits in a
   // money fund; anywhere else money came in, so it books as a deposit.
-  const plan = useQuery({ queryKey: ["spending_income_plan"], queryFn: getIncomePlan });
+  const plan = useQuery({ queryKey: [PLAN_KEY], queryFn: getIncomePlan });
   const paysInterest = (plan.data?.liquidity?.rates[accountId] ?? 0) > 0;
   const [chosenKind, setPositiveKind] = useState<BalanceUpdateKind | null>(null);
   const growsByItself = paysInterest || accountType === AccountType.SECURITIES;

@@ -14,7 +14,10 @@ vi.mock("@/hooks/use-return-method", () => ({
 }));
 
 vi.mock("@/adapters", () => mocks);
-vi.mock("@/features/spending/adapters/income-plan", () => plan);
+vi.mock("@/features/spending/adapters/income-plan", () => ({
+  ...plan,
+  PLAN_KEY: "spending_income_plan",
+}));
 vi.mock("@/features/spending/adapters/cash-activities", () => ({
   assignActivityCategory: vi.fn().mockResolvedValue(undefined),
 }));

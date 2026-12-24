@@ -72,6 +72,8 @@ export const useBalanceUpdate = (accountId: string) => {
           "spending_categories",
           "cat_investment_revaluation",
         ).catch(() => undefined);
+        // The category is what puts the loss in its envelope.
+        void queryClient.invalidateQueries({ queryKey: ["spending_envelopes"] });
       }
       return created;
     },

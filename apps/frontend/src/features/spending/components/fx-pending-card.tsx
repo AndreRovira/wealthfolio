@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 import { useSpendingSettings } from "../hooks/use-spending-settings";
 import { invalidateSpendingCaches } from "../lib/invalidation";
+import { isActivityEditCancelled, useActivitySplitReview } from "./activity-split-review-provider";
 import { LoadFailed } from "./load-failed";
 
 const CARD = "bg-card border-border/60 rounded-xl border shadow-sm";
@@ -38,29 +39,38 @@ export function useFxPending() {
 function SettleRow({ a, currency }: { a: ActivityDetails; currency: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const reviewEdits = useActivitySplitReview();
   const [amount, setAmount] = useState(String(a.amount ?? ""));
   const days = Math.floor((Date.now() - new Date(a.date).getTime()) / 86_400_000);
   const settle = useMutation({
-    mutationFn: () =>
-      // Omitted scalars are blanked by the update, so restate what a cash row carries.
-      updateActivity({
-        id: a.id,
-        accountId: a.accountId,
-        activityType: a.activityType,
-        subtype: a.subtype ?? null,
-        activityDate: new Date(a.date).toISOString(),
-        amount: Number(amount),
-        currency: a.currency,
-        fxRate: a.fxRate != null ? Number(a.fxRate) : undefined,
-        comment: a.comment ?? null,
-        metadata: { ...(a.metadata ?? {}), fxPending: false },
-      }),
+    mutationFn: async () => {
+      // A new amount no longer adds up with the charge's category splits: the
+      // review shows what happens to them, as the edit form does.
+      const [reviewed] = await reviewEdits([
+        // Omitted scalars are blanked by the update, so restate what a cash row carries.
+        {
+          id: a.id,
+          accountId: a.accountId,
+          activityType: a.activityType,
+          subtype: a.subtype ?? null,
+          activityDate: new Date(a.date).toISOString(),
+          amount: Number(amount),
+          currency: a.currency,
+          fxRate: a.fxRate != null ? Number(a.fxRate) : undefined,
+          comment: a.comment ?? null,
+          metadata: { ...(a.metadata ?? {}), fxPending: false },
+        },
+      ]);
+      return updateActivity(reviewed);
+    },
     onSuccess: () => {
       invalidateSpendingCaches(qc);
       void qc.invalidateQueries({ queryKey: [FX_PENDING_KEY] });
       toast.success(t("spending:fxPending.settled"));
     },
-    onError: () => toast.error(t("spending:fxPending.failed")),
+    onError: (e) => {
+      if (!isActivityEditCancelled(e)) toast.error(t("spending:fxPending.failed"));
+    },
   });
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 text-xs">

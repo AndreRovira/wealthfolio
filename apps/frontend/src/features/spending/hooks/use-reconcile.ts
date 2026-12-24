@@ -6,9 +6,13 @@ import { useAccounts } from "@/hooks/use-accounts";
 import { useAlternativeHoldings, useNetWorth } from "@/hooks/use-alternative-assets";
 import type { Account } from "@/lib/types";
 
+import { getIncomePlan, PLAN_KEY } from "../adapters/income-plan";
+import { msiPending } from "../lib/msi";
 import { round2 } from "../lib/plan-eval";
 import { useEnvelopeSnapshot } from "./use-envelopes";
 import { useSpendingSettings } from "./use-spending-settings";
+
+const NO_VALUATIONS: Awaited<ReturnType<typeof getLatestValuations>> = [];
 
 function meta(account: Account): Record<string, unknown> {
   try {
@@ -34,7 +38,8 @@ export interface Reconcile {
   difference: number;
   /** Excel float: liquidity − tax envelope − card debt. */
   float: number;
-  /** Float after bills and MSI instalments due in the next 30 days. */
+  /** The envelope the float sets aside, if any. */
+  taxEnvelopeId: string | null;
   cash: ReconcileRow[];
   cards: ReconcileRow[];
 }
@@ -42,7 +47,7 @@ export interface Reconcile {
 /**
  * The spreadsheet's RECONCILIATION line, from live data. Cash accounts tracked
  * for spending are liquidity unless flagged `liquidity: false` or
- * `envelopesExcluded`; card balances owed are the payables; liabilities in
+ * `envelopesExcluded`; card balances owed are the payables; the MSI loans in
  * Holdings are the MSI remaining.
  */
 export function useReconcile() {
@@ -60,10 +65,15 @@ export function useReconcile() {
     enabled: ids.length > 0,
   });
 
+  const plan = useQuery({ queryKey: [PLAN_KEY], queryFn: getIncomePlan });
+  // No tracked account, no valuation to wait for.
+  const valuationRows = ids.length > 0 ? valuations.data : NO_VALUATIONS;
+  const taxEnvelopeId = plan.data?.reconcile?.taxEnvelopeId;
+
   const data = useMemo<Reconcile | null>(() => {
-    if (!snapshot.data || !valuations.data || !accounts || !holdings.data || !netWorth.data)
+    if (!snapshot.data || !valuationRows || !accounts || !holdings.data || !netWorth.data)
       return null;
-    const byAccount = new Map(valuations.data.map((v) => [v.accountId, v]));
+    const byAccount = new Map(valuationRows.map((v) => [v.accountId, v]));
     const cardOwed = new Map<string, number>();
     for (const item of netWorth.data.liabilities.breakdown) {
       if (item.assetId?.startsWith("CREDIT_CARD:")) {
@@ -91,11 +101,16 @@ export function useReconcile() {
       round2(rows.filter((r) => !r.excluded).reduce((s, r) => s + r.balance, 0));
     const liquidity = sum(cash);
     const cardDebt = sum(cards);
-    const loans = holdings.data.filter((h) => h.kind === "liability");
-    const msiRemaining = round2(loans.reduce((s, h) => s + Math.max(0, Number(h.marketValue)), 0));
+    // MSI loans only: a mortgage in Holdings is not owed out of liquidity.
+    const msiRemaining = round2(msiPending(holdings.data));
     const envelopes = round2(snapshot.data.totalBalance);
-    const tax =
-      snapshot.data.envelopes.find((e) => e.envelope.name.toLowerCase() === "tax")?.balance ?? 0;
+    const taxEnvelope = snapshot.data.envelopes.find((e) =>
+      // Until one is chosen in the plan, the envelope named "Tax".
+      taxEnvelopeId === undefined
+        ? e.envelope.name.toLowerCase() === "tax"
+        : e.envelope.id === taxEnvelopeId,
+    );
+    const tax = taxEnvelope?.balance ?? 0;
     const float = round2(liquidity - tax - cardDebt);
     return {
       currency: snapshot.data.currency,
@@ -105,15 +120,18 @@ export function useReconcile() {
       envelopes,
       difference: round2(liquidity - cardDebt - msiRemaining - envelopes),
       float,
+      taxEnvelopeId: taxEnvelope?.envelope.id ?? null,
       cash,
       cards,
     };
-  }, [snapshot.data, valuations.data, accounts, holdings.data, netWorth.data, ids]);
+  }, [snapshot.data, valuationRows, accounts, holdings.data, netWorth.data, ids, taxEnvelopeId]);
 
+  const queries = [snapshot, valuations, holdings, netWorth];
   return {
     data,
-    isLoading:
-      !data &&
-      (snapshot.isLoading || valuations.isLoading || holdings.isLoading || netWorth.isLoading),
+    isLoading: !data && queries.some((q) => q.isLoading),
+    // Only while there is nothing to show: a failed refresh keeps the last figures.
+    isError: !data && queries.some((q) => q.isError),
+    refetch: () => queries.forEach((q) => void q.refetch()),
   };
 }

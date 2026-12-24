@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { billLastPaid } from "./bill-cycle";
-import { evaluatePlan, liquidityYield, resolvePlan, type IncomePlan } from "./plan-eval";
+import { evaluatePlan, liquidityYield, resolvePlan, round2, type IncomePlan } from "./plan-eval";
 
 const plan: IncomePlan = {
   constants: [{ key: "uma.monthly", value: 3519.3, label: "UMA monthly" }],
@@ -85,6 +85,16 @@ const plan: IncomePlan = {
     },
   ],
 };
+
+describe("round2", () => {
+  it("rounds half a cent away from zero, binary floats included", () => {
+    expect(round2(1.005)).toBe(1.01);
+    expect(round2(-1.005)).toBe(-1.01);
+    expect(round2(8.345)).toBe(8.35);
+    expect(round2(1.004)).toBe(1);
+    expect(round2(-0.005)).toBe(-0.01);
+  });
+});
 
 describe("evaluatePlan", () => {
   const rows = evaluatePlan(plan);

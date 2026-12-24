@@ -663,7 +663,7 @@ function EnvelopeCard({
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="text-xs"
-                      disabled={!b.bill.nextDue}
+                      disabled={!b.bill.nextDue || m.markBillPaid.isPending}
                       onClick={() => m.markBillPaid.mutate(b.bill.id)}
                     >
                       <Icons.Check className="me-2 h-3.5 w-3.5" />
