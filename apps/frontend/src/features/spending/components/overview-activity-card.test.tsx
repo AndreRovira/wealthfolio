@@ -21,6 +21,9 @@ const row = (id: string, notes: string, extra: Partial<CashActivity>) =>
 
 const activities = [
   row("spend", "Tienda", { cashFlowBucket: "spending" }),
+  row("described", "", { cashFlowBucket: "spending", description: "Regalo" }),
+  row("both", "A note", { cashFlowBucket: "spending", description: "Farmacia" }),
+  row("bare", "", { cashFlowBucket: "spending" }),
   row("move", "Between my accounts", { cashFlowBucket: "neutral", activityType: "TRANSFER_OUT" }),
   row("back", "Back from the broker", {
     cashFlowBucket: "neutral",
@@ -65,6 +68,11 @@ describe("OverviewActivityCard", () => {
 
     expect(screen.getByText("Back from the broker")).toBeInTheDocument();
     expect(screen.queryByText("Between my accounts")).not.toBeInTheDocument();
+
+    // The description titles a row, the note one that has none, the type one with neither.
+    expect(screen.getByRole("button", { name: "Regalo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Farmacia" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Withdrawal" })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Tienda" }));
     expect(form).toHaveBeenLastCalledWith(

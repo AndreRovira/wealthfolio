@@ -57,6 +57,17 @@ pub struct ConvertResult {
     pub financing_activity_id: String,
 }
 
+/// What a charge is called: its description, or its note on rows from before
+/// descriptions existed.
+fn charge_text(description: Option<&str>, notes: Option<&str>) -> Option<String> {
+    [description, notes]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
@@ -148,7 +159,7 @@ impl MsiService {
                     date: activity_date_in_user_timezone(a.activity_date, timezone),
                     amount,
                     currency: a.currency.clone(),
-                    notes: a.notes.clone(),
+                    notes: charge_text(a.description.as_deref(), a.notes.as_deref()),
                 });
             }
         }
@@ -211,7 +222,7 @@ impl MsiService {
         let name = input
             .name
             .filter(|n| !n.trim().is_empty())
-            .or_else(|| charge.notes.clone().filter(|n| !n.trim().is_empty()))
+            .or_else(|| charge_text(charge.description.as_deref(), charge.notes.as_deref()))
             .unwrap_or_else(|| format!("MSI {}", charge_date));
         let loan = msi_loan_setup(
             amount,
@@ -584,6 +595,15 @@ fn msi_loan_setup(
 mod tests {
     use super::*;
     use chrono::Datelike;
+
+    #[test]
+    fn a_charge_is_called_by_its_description_then_its_note() {
+        let text = charge_text;
+        assert_eq!(text(Some("Vuelo"), Some("nota")).as_deref(), Some("Vuelo"));
+        assert_eq!(text(Some("  "), Some("Laptop")).as_deref(), Some("Laptop"));
+        assert_eq!(text(None, Some("Laptop")).as_deref(), Some("Laptop"));
+        assert_eq!(text(None, Some(" ")), None);
+    }
 
     #[test]
     fn noon_lands_on_the_same_local_day() {

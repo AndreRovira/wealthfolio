@@ -75,7 +75,9 @@ function SettleRow({ a, currency }: { a: ActivityDetails; currency: string }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
       <div className="min-w-0 flex-1 basis-40">
-        <div className="text-foreground truncate">{a.comment || a.activityType}</div>
+        <div className="text-foreground truncate">
+          {a.description?.trim() || a.comment || a.activityType}
+        </div>
         <div className="text-muted-foreground text-2xs">
           {a.accountName} · {formatDateISO(new Date(a.date))} ·{" "}
           {t("spending:fxPending.daysAgo", { count: days })}

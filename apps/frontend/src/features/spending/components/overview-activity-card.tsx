@@ -8,7 +8,7 @@ import { useAccounts } from "@/hooks/use-accounts";
 import { useIsMobileViewport } from "@/hooks/use-platform";
 import { useTaxonomy } from "@/hooks/use-taxonomies";
 import { getActivityRestrictionLevel } from "@/lib/activity-restrictions";
-import { localizeActivityTypeName } from "@/lib/activity-utils";
+import { activityTexts, localizeActivityTypeName } from "@/lib/activity-utils";
 import { ActivityType } from "@/lib/constants";
 import { useSettingsContext } from "@/lib/settings-provider";
 import { getCategoryLabel } from "@/lib/taxonomy-labels";
@@ -206,7 +206,10 @@ export function OverviewActivityCard({ ref }: { ref?: Ref<{ openAddForm: () => v
                 const account = accountById.get(a.accountId);
                 const display = getTransactionDisplay(a, account?.accountType);
                 const spends = display.isOutflow && !display.isNeutral;
-                const payee = (a.notes ?? "").trim() || (
+                // The description is the title since v3.14; rows from before it hold
+                // their text in the note.
+                const texts = activityTexts(a.description, a.notes);
+                const payee = (texts.description ?? texts.note ?? a.payee?.name) || (
                   <span className="text-muted-foreground italic">
                     {localizeActivityTypeName(t, a.activityType)}
                   </span>
