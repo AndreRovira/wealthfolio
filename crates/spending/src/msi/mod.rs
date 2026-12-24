@@ -23,7 +23,7 @@ use wealthfolio_core::assets::loan::{
     PaymentTarget,
 };
 use wealthfolio_core::assets::{
-    AlternativeAssetServiceTrait, AssetKind, CreateAlternativeAssetRequest,
+    AlternativeAssetServiceTrait, AlternativeHolding, AssetKind, CreateAlternativeAssetRequest,
 };
 use wealthfolio_core::taxonomies::TaxonomyServiceTrait;
 use wealthfolio_core::utils::time_utils::activity_date_in_user_timezone;
@@ -221,29 +221,44 @@ impl MsiService {
             input.monthly,
         )?;
 
-        let created = self
+        // A loan written for this charge whose card credit never landed (the
+        // second write failed): finish that pair instead of starting another,
+        // or both loans would post instalments.
+        let unfinished = self
             .alternative_assets
-            .create_alternative_asset(CreateAlternativeAssetRequest {
-                kind: AssetKind::Liability,
-                name: format!("MSI {name} ({})", card.name),
-                currency: charge.currency.clone(),
-                current_value: amount,
-                value_date: charge_date,
-                purchase_price: None,
-                purchase_date: None,
-                metadata: Some(json!({
-                    "sub_type": "credit_card",
-                    MSI_KEY: {
-                        "cardAccountId": card.id,
-                        "chargeActivityId": charge.id,
-                        "months": input.months,
-                    }
-                })),
-                linked_asset_id: None,
-                loan: Some(loan),
-            })
-            .await
-            .map_err(|e| anyhow!(e.to_string()))?;
+            .get_alternative_holdings()
+            .map_err(|e| anyhow!(e.to_string()))?
+            .into_iter()
+            .find(|h| h.kind == AssetKind::Liability && loan_charge_id(h) == Some(&charge.id))
+            .map(|h| h.id);
+        let loan_id = match unfinished {
+            Some(id) => id,
+            None => {
+                self.alternative_assets
+                    .create_alternative_asset(CreateAlternativeAssetRequest {
+                        kind: AssetKind::Liability,
+                        name: format!("MSI {name} ({})", card.name),
+                        currency: charge.currency.clone(),
+                        current_value: amount,
+                        value_date: charge_date,
+                        purchase_price: None,
+                        purchase_date: None,
+                        metadata: Some(json!({
+                            "sub_type": "credit_card",
+                            MSI_KEY: {
+                                "cardAccountId": card.id,
+                                "chargeActivityId": charge.id,
+                                "months": input.months,
+                            }
+                        })),
+                        linked_asset_id: None,
+                        loan: Some(loan),
+                    })
+                    .await
+                    .map_err(|e| anyhow!(e.to_string()))?
+                    .asset_id
+            }
+        };
 
         let financing = self
             .create_card_activity(
@@ -254,14 +269,15 @@ impl MsiService {
                 &charge.currency,
                 format!("MSI financed: {name}"),
                 json!({ MSI_KEY: {
-                    "loanId": created.asset_id,
+                    "loanId": loan_id,
                     "role": "financing",
                     "chargeActivityId": charge.id,
                 }}),
+                format!("msi:{loan_id}:financing"),
             )
             .await?;
         Ok(ConvertResult {
-            loan_id: created.asset_id,
+            loan_id,
             financing_activity_id: financing.id,
         })
     }
@@ -279,118 +295,133 @@ impl MsiService {
             .get_alternative_holdings()
             .map_err(|e| anyhow!(e.to_string()))?;
         for holding in holdings.iter().filter(|h| h.kind == AssetKind::Liability) {
-            // Converted charges carry a nested `msi` object; loans opted in later
-            // through the metadata route (flat strings only) use `msi_*` keys.
-            let meta_str = |nested: &str, flat: &str| -> Option<String> {
-                let m = holding.metadata.as_ref()?;
-                m.get(MSI_KEY)
-                    .and_then(|v| v.get(nested)?.as_str())
-                    .or_else(|| m.get(flat)?.as_str())
-                    .map(String::from)
-            };
-            let Some(card_id) = meta_str("cardAccountId", "msi_card_account_id") else {
-                continue;
-            };
-            // Loans that existed before auto-posting carry `postFrom`: instalments
-            // before that day were settled some other way and must not be posted.
-            let post_from = meta_str("postFrom", "msi_post_from")
-                .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok());
-            let instalments = self
-                .alternative_assets
-                .get_loan_instalments(&holding.id, as_of)
-                .map_err(|e| anyhow!(e.to_string()))?;
-            let total = holding
-                .metadata
-                .as_ref()
-                .and_then(|m| m.get(MSI_KEY)?.get("months")?.as_u64())
-                .or_else(|| {
-                    holding
-                        .loan
-                        .as_ref()
-                        .and_then(|l| l.original_amount.zip(l.payment_amount))
-                        .map(|(o, p)| (o / p).round() as u64)
-                })
-                .unwrap_or(instalments.len() as u64) as usize;
-            let paid: Vec<NaiveDate> = self
-                .alternative_assets
-                .get_loan_payments(&holding.id)
-                .map_err(|e| anyhow!(e.to_string()))?
-                .into_iter()
-                .filter_map(|p| match p.applies_to {
-                    Some(PaymentTarget::Instalment(d)) => Some(d),
-                    _ => None,
-                })
-                .collect();
-            // Instalments already posted to the card. A withdrawal whose loan
-            // link failed is found here and linked, not posted a second time.
-            let posted_already: HashMap<String, String> = self
-                .activity_service
-                .get_activities_by_account_id(&card_id)
-                .map_err(|e| anyhow!(e.to_string()))?
-                .iter()
-                .filter_map(|a| {
-                    let m = msi_meta(a)?;
-                    if m.get("loanId")?.as_str()? != holding.id {
-                        return None;
-                    }
-                    Some((m.get("due")?.as_str()?.to_string(), a.id.clone()))
-                })
-                .collect();
-            for (index, instalment) in instalments.iter().enumerate() {
-                if instalment.due_date > as_of
-                    || post_from.is_some_and(|from| instalment.due_date < from)
-                    || instalment.status == InstalmentStatus::Paid
-                    || paid.contains(&instalment.due_date)
-                    || instalment.scheduled <= 0.0
-                {
-                    continue;
-                }
-                let amount = Decimal::try_from(instalment.scheduled)
-                    .map_err(|e| anyhow!(e.to_string()))?
-                    .round_dp(2);
-                let when = local_noon_utc(instalment.due_date, timezone);
-                let activity_id = match posted_already.get(&instalment.due_date.to_string()) {
-                    Some(id) => id.clone(),
-                    None => {
-                        self.create_card_activity(
-                            &card_id,
-                            "WITHDRAWAL",
-                            when,
-                            amount,
-                            &holding.currency,
-                            format!("MSI {}/{} {}", index + 1, total, holding.name),
-                            json!({ MSI_KEY: {
-                                "loanId": holding.id,
-                                "role": "instalment",
-                                "due": instalment.due_date,
-                            }}),
-                        )
-                        .await?
-                        .id
-                    }
-                };
-                self.alternative_assets
-                    .link_loan_payment(
-                        &activity_id,
-                        PaymentLink::Link {
-                            loan_id: holding.id.clone(),
-                            escrow: None,
-                            applies_to: Some(PaymentTarget::Instalment(instalment.due_date)),
-                            replace_event: false,
-                        },
-                    )
-                    .await
-                    .map_err(|e| anyhow!(e.to_string()))?;
-                posted.push(PostedInstalment {
-                    loan_id: holding.id.clone(),
-                    loan_name: holding.name.clone(),
-                    due_date: instalment.due_date,
-                    amount: amount.to_f64().unwrap_or(0.0),
-                    activity_id,
-                });
+            // One loan that cannot post (a voided instalment, an archived card,
+            // a bad `postFrom`) must not hold back the loans after it.
+            if let Err(e) = self.post_loan(holding, as_of, timezone, &mut posted).await {
+                log::warn!("MSI: loan {} not posted: {e}", holding.id);
             }
         }
         Ok(posted)
+    }
+
+    async fn post_loan(
+        &self,
+        holding: &AlternativeHolding,
+        as_of: NaiveDate,
+        timezone: &str,
+        posted: &mut Vec<PostedInstalment>,
+    ) -> Result<()> {
+        // Converted charges carry a nested `msi` object; loans opted in later
+        // through the metadata route (flat strings only) use `msi_*` keys.
+        let meta_str = |nested: &str, flat: &str| -> Option<String> {
+            let m = holding.metadata.as_ref()?;
+            m.get(MSI_KEY)
+                .and_then(|v| v.get(nested)?.as_str())
+                .or_else(|| m.get(flat)?.as_str())
+                .map(String::from)
+        };
+        let Some(card_id) = meta_str("cardAccountId", "msi_card_account_id") else {
+            return Ok(());
+        };
+        // Loans that existed before auto-posting carry `postFrom`: instalments
+        // before that day were settled some other way and must not be posted.
+        let post_from = post_from(holding.metadata.as_ref())?;
+        let instalments = self
+            .alternative_assets
+            .get_loan_instalments(&holding.id, as_of)
+            .map_err(|e| anyhow!(e.to_string()))?;
+        let total = holding
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get(MSI_KEY)?.get("months")?.as_u64())
+            .or_else(|| {
+                holding
+                    .loan
+                    .as_ref()
+                    .and_then(|l| l.original_amount.zip(l.payment_amount))
+                    .map(|(o, p)| (o / p).round() as u64)
+            })
+            .unwrap_or(instalments.len() as u64) as usize;
+        let paid: Vec<NaiveDate> = self
+            .alternative_assets
+            .get_loan_payments(&holding.id)
+            .map_err(|e| anyhow!(e.to_string()))?
+            .into_iter()
+            .filter_map(|p| match p.applies_to {
+                Some(PaymentTarget::Instalment(d)) => Some(d),
+                _ => None,
+            })
+            .collect();
+        // Instalments already posted to the card. A withdrawal whose loan
+        // link failed is found here and linked, not posted a second time.
+        let posted_already: HashMap<String, String> = self
+            .activity_service
+            .get_activities_by_account_id(&card_id)
+            .map_err(|e| anyhow!(e.to_string()))?
+            .iter()
+            .filter_map(|a| {
+                let m = msi_meta(a)?;
+                if m.get("loanId")?.as_str()? != holding.id {
+                    return None;
+                }
+                Some((m.get("due")?.as_str()?.to_string(), a.id.clone()))
+            })
+            .collect();
+        for (index, instalment) in instalments.iter().enumerate() {
+            if instalment.due_date > as_of
+                || post_from.is_some_and(|from| instalment.due_date < from)
+                || instalment.status == InstalmentStatus::Paid
+                || paid.contains(&instalment.due_date)
+                || instalment.scheduled <= 0.0
+            {
+                continue;
+            }
+            let amount = Decimal::try_from(instalment.scheduled)
+                .map_err(|e| anyhow!(e.to_string()))?
+                .round_dp(2);
+            let when = local_noon_utc(instalment.due_date, timezone);
+            let activity_id = match posted_already.get(&instalment.due_date.to_string()) {
+                Some(id) => id.clone(),
+                None => {
+                    self.create_card_activity(
+                        &card_id,
+                        "WITHDRAWAL",
+                        when,
+                        amount,
+                        &holding.currency,
+                        format!("MSI {}/{} {}", index + 1, total, holding.name),
+                        json!({ MSI_KEY: {
+                            "loanId": holding.id,
+                            "role": "instalment",
+                            "due": instalment.due_date,
+                        }}),
+                        format!("msi:{}:instalment:{}", holding.id, instalment.due_date),
+                    )
+                    .await?
+                    .id
+                }
+            };
+            self.alternative_assets
+                .link_loan_payment(
+                    &activity_id,
+                    PaymentLink::Link {
+                        loan_id: holding.id.clone(),
+                        escrow: None,
+                        applies_to: Some(PaymentTarget::Instalment(instalment.due_date)),
+                        replace_event: false,
+                    },
+                )
+                .await
+                .map_err(|e| anyhow!(e.to_string()))?;
+            posted.push(PostedInstalment {
+                loan_id: holding.id.clone(),
+                loan_name: holding.name.clone(),
+                due_date: instalment.due_date,
+                amount: amount.to_f64().unwrap_or(0.0),
+                activity_id,
+            });
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -403,6 +434,9 @@ impl MsiService {
         currency: &str,
         notes: String,
         metadata: Value,
+        // Names the loan and the instalment, not the content: two same-day,
+        // same-amount charges converted alike would share a content key.
+        idempotency_key: String,
     ) -> Result<Activity> {
         // Before the write: an activity left without its category would count as spending.
         let category = self.msi_category_id()?;
@@ -429,7 +463,7 @@ impl MsiService {
                 source_system: None,
                 source_record_id: None,
                 source_group_id: None,
-                idempotency_key: None,
+                idempotency_key: Some(idempotency_key),
                 import_run_id: None,
             })
             .await
@@ -458,6 +492,39 @@ impl MsiService {
 
 fn msi_meta(activity: &Activity) -> Option<Value> {
     activity.metadata.as_ref()?.get(MSI_KEY).cloned()
+}
+
+/// The charge an MSI loan was converted from.
+fn loan_charge_id(holding: &AlternativeHolding) -> Option<&String> {
+    match holding
+        .metadata
+        .as_ref()?
+        .get(MSI_KEY)?
+        .get("chargeActivityId")?
+    {
+        Value::String(id) => Some(id),
+        _ => None,
+    }
+}
+
+/// The day a loan's instalments start posting, when it has one. A value that
+/// is there but is not a date is an error: read as "no lower bound", it would
+/// post every past instalment of a loan that asked for a bound.
+fn post_from(metadata: Option<&Value>) -> Result<Option<NaiveDate>> {
+    let raw = metadata.and_then(|m| {
+        m.get(MSI_KEY)
+            .and_then(|v| v.get("postFrom"))
+            .or_else(|| m.get("msi_post_from"))
+    });
+    match raw {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(d)) if d.trim().is_empty() => Ok(None),
+        Some(v) => v
+            .as_str()
+            .and_then(|d| NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok())
+            .map(Some)
+            .ok_or_else(|| anyhow!("postFrom is not a YYYY-MM-DD date")),
+    }
 }
 
 /// Noon in the user's zone on `date`, so the activity shows on that day everywhere.
@@ -529,6 +596,27 @@ mod tests {
 
     fn day(s: &str) -> NaiveDate {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_post_from_that_is_not_a_date_is_an_error_not_no_bound() {
+        let from = Some(day("2026-12-01"));
+        assert_eq!(post_from(None).unwrap(), None);
+        assert_eq!(post_from(Some(&json!({}))).unwrap(), None);
+        assert_eq!(
+            post_from(Some(&json!({ "msi_post_from": " " }))).unwrap(),
+            None
+        );
+        assert_eq!(
+            post_from(Some(&json!({ "msi_post_from": "2026-12-01" }))).unwrap(),
+            from
+        );
+        assert_eq!(
+            post_from(Some(&json!({ "msi": { "postFrom": "2026-12-01" } }))).unwrap(),
+            from
+        );
+        assert!(post_from(Some(&json!({ "msi_post_from": "01/12/2026" }))).is_err());
+        assert!(post_from(Some(&json!({ "msi": { "postFrom": 20261201 } }))).is_err());
     }
 
     fn instalments(monthly: Option<f64>) -> Vec<f64> {

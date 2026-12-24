@@ -68,12 +68,12 @@ pub(crate) async fn post_due_instalments(
     as_of: Option<NaiveDate>,
 ) -> ApiResult<Vec<PostedInstalment>> {
     let timezone = state.timezone()?;
-    let as_of = as_of.unwrap_or_else(|| {
-        wealthfolio_core::utils::time_utils::activity_date_in_user_timezone(
-            chrono::Utc::now(),
-            &timezone,
-        )
-    });
+    let today = wealthfolio_core::utils::time_utils::activity_date_in_user_timezone(
+        chrono::Utc::now(),
+        &timezone,
+    );
+    // Never past today: a later day would post instalments the bank has not charged.
+    let as_of = as_of.map_or(today, |day| day.min(today));
     let posted = state.msi_service.post_due(as_of, &timezone).await?;
     if !posted.is_empty() {
         crate::api::shared::enqueue_portfolio_job(
