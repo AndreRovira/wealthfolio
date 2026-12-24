@@ -9,12 +9,13 @@ import { cn } from "@/lib/utils";
 
 import { getIncomePlan, PLAN_KEY } from "../adapters/income-plan";
 import { useFxPending } from "./fx-pending-card";
+import { LoadFailed } from "./load-failed";
 import { useReconcile } from "../hooks/use-reconcile";
 
 /** Dashboard tile: is every peso accounted for, and what is free to spend. */
 export function ReconcileCard() {
   const { t } = useTranslation();
-  const { data } = useReconcile();
+  const { data, isError, refetch } = useReconcile();
   const plan = useQuery({ queryKey: [PLAN_KEY], queryFn: getIncomePlan });
   const tolerance = plan.data?.reconcile?.tolerance ?? 1;
   const pending = useFxPending().data?.length ?? 0;
@@ -29,7 +30,7 @@ export function ReconcileCard() {
   if (!data) {
     return (
       <DashboardCard title={t("spending:reconcile.title")} action={manage}>
-        <Skeleton className="h-16 w-full" />
+        {isError ? <LoadFailed onRetry={refetch} /> : <Skeleton className="h-16 w-full" />}
       </DashboardCard>
     );
   }

@@ -1500,6 +1500,8 @@
     "pickPot": "Pick a pot",
     "linkHint": "Spend in a linked category deducts from this envelope, or from one of its bills. A link on a parent covers its children.",
     "noEntries": "No entries yet.",
+    "noBills": "No bills yet. Add one inside an envelope.",
+    "noRules": "No funding rules yet.",
     "kind_funding": "Funding",
     "kind_move": "Move",
     "kind_adjustment": "Adjustment",

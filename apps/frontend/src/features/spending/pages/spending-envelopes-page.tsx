@@ -1363,6 +1363,7 @@ function HistorySheet({
           </SheetTitle>
         </SheetHeader>
         <div className="divide-border/40 -mx-1 flex-1 divide-y overflow-y-auto text-xs">
+          {entries.isError && <LoadFailed onRetry={() => void entries.refetch()} />}
           {entries.data?.length === 0 && (
             <div className="text-muted-foreground p-4 text-center">
               {t("spending:envelopes.noEntries")}
@@ -1529,6 +1530,11 @@ function RulesSheet({
         </SheetHeader>
         <p className="text-muted-foreground text-xs">{t("spending:envelopes.rulesHint")}</p>
         <div className="flex-1 space-y-2 overflow-y-auto">
+          {snapshot?.rules.length === 0 && (
+            <div className="text-muted-foreground p-4 text-center text-xs">
+              {t("spending:envelopes.noRules")}
+            </div>
+          )}
           {snapshot?.rules.map((r) => (
             <div key={r.id} className={cn(CARD, "flex items-center gap-2 px-3 py-2 text-xs")}>
               <div className="min-w-0 flex-1">

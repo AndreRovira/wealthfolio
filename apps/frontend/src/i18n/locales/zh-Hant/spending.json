@@ -1500,6 +1500,8 @@
     "pickPot": "選擇資金池",
     "linkHint": "已連結類別的支出會從此信封或其帳單扣除。連結父類別即涵蓋子類別。",
     "noEntries": "尚無分錄。",
+    "noBills": "尚無帳單。請在信封內新增。",
+    "noRules": "尚無撥款規則。",
     "kind_funding": "撥款",
     "kind_move": "轉移",
     "kind_adjustment": "調整",

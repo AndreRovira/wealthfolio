@@ -18,6 +18,7 @@ import {
 } from "@wealthfolio/ui";
 
 import { request as send } from "@/features/spending/adapters/request";
+import { cn } from "@/lib/utils";
 
 // Fork feature served only by the web host: talks to /api/v1 directly.
 interface Candidate {
@@ -59,14 +60,17 @@ export function MsiConvertDialog({
   const [monthlyTyped, setMonthlyTyped] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  // A list that did not load is not "no charges to convert".
+  const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     if (!open) return;
     setCandidates(null);
+    setLoadFailed(false);
     request<Candidate[]>("GET", "/candidates?days=120")
       .then(setCandidates)
-      .catch((e: Error) => {
+      .catch(() => {
         setCandidates([]);
-        toast.error(e.message);
+        setLoadFailed(true);
       });
   }, [open]);
   const chosen = candidates?.find((c) => c.activityId === activityId);
@@ -148,7 +152,11 @@ export function MsiConvertDialog({
               }))}
             />
             {candidates?.length === 0 && (
-              <p className="text-muted-foreground text-xs">{t("holdings:msi.noCharges")}</p>
+              <p
+                className={cn("text-xs", loadFailed ? "text-destructive" : "text-muted-foreground")}
+              >
+                {loadFailed ? t("spending:tabContent.loadError") : t("holdings:msi.noCharges")}
+              </p>
             )}
           </div>
           <div className="grid grid-cols-2 gap-3">

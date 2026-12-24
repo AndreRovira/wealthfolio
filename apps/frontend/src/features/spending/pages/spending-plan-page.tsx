@@ -28,7 +28,7 @@ import { LoadFailed } from "../components/load-failed";
 import { PaycheckPlanCard } from "../components/paycheck-plan-card";
 import { ENVELOPES_KEY, useEnvelopeMutations, useEnvelopeSnapshot } from "../hooks/use-envelopes";
 import { useReconcile, type Reconcile } from "../hooks/use-reconcile";
-import { billLastPaid, billShares } from "../lib/bill-cycle";
+import { billLastPaid, billShares, cycleMonths } from "../lib/bill-cycle";
 import {
   evaluatePlan,
   expectedPaycheck,
@@ -1136,6 +1136,22 @@ function BillsTab({ snapshot }: { snapshot: EnvelopeSnapshot }) {
           : b.daysLeft === 0
             ? t("spending:envelopes.dueToday")
             : t("spending:envelopes.dueIn", { count: b.daysLeft });
+  // The stored cycle is English ("6 months"); the row reads in the user's language.
+  const cycleText = (cycle: string) => {
+    const months = cycleMonths(cycle);
+    return months === 1
+      ? t("spending:envelopes.monthly")
+      : months === 12
+        ? t("spending:envelopes.yearly")
+        : t("spending:envelopes.everyMonths", { count: months });
+  };
+  if (rows.length === 0) {
+    return (
+      <section className={cn(CARD, "text-muted-foreground p-6 text-center text-xs")}>
+        {t("spending:envelopes.noBills")}
+      </section>
+    );
+  }
   return (
     <section className={cn(CARD, "overflow-x-auto")}>
       <div className="divide-border/40 divide-y sm:hidden">
@@ -1145,7 +1161,7 @@ function BillsTab({ snapshot }: { snapshot: EnvelopeSnapshot }) {
               <div className="min-w-0">
                 <div className="text-foreground truncate">{b.bill.name}</div>
                 <div className="text-muted-foreground text-2xs">
-                  {envelope} · {b.bill.cycle}
+                  {envelope} · {cycleText(b.bill.cycle)}
                 </div>
               </div>
               <div className="shrink-0 text-end">
@@ -1209,7 +1225,7 @@ function BillsTab({ snapshot }: { snapshot: EnvelopeSnapshot }) {
                 <div className="text-foreground">{b.bill.name}</div>
                 <div className="text-muted-foreground text-2xs">{envelope}</div>
               </td>
-              <td className="text-muted-foreground px-2 py-1.5">{b.bill.cycle}</td>
+              <td className="text-muted-foreground px-2 py-1.5">{cycleText(b.bill.cycle)}</td>
               {num(quincena)}
               {num(monthly)}
               {num(annual, "font-medium")}

@@ -61,7 +61,7 @@ export function OverviewActivityCard({ ref }: { ref?: Ref<{ openAddForm: () => v
     from.setDate(from.getDate() - DAYS_BACK);
     return from.toISOString();
   }, []);
-  const { data: activities = [], isLoading } = useCashActivities({ startDate });
+  const { data: activities = [], isLoading, isError } = useCashActivities({ startDate });
 
   const spending = useTaxonomy(SPENDING_TAXONOMY);
   const income = useTaxonomy(INCOME_TAXONOMY);
@@ -186,7 +186,11 @@ export function OverviewActivityCard({ ref }: { ref?: Ref<{ openAddForm: () => v
       >
         {groups.length === 0 ? (
           <div className="text-muted-foreground px-4 py-6 text-center text-xs md:px-5">
-            {isLoading ? t("common:loading") : t("spending:dashboard.noRecentActivity")}
+            {isLoading
+              ? t("common:loading")
+              : isError
+                ? t("spending:tabContent.loadError")
+                : t("spending:dashboard.noRecentActivity")}
           </div>
         ) : (
           groups.map((group, gi) => (
