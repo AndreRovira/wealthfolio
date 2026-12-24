@@ -128,5 +128,9 @@
     "unavailable": "La cartera seleccionada ya no está disponible. Se muestran todas las cuentas.",
     "load_error": "No se pudo cargar la cartera seleccionada.",
     "empty": "No hay cuentas para mostrar en esta cartera."
+  },
+  "losing_positions": {
+    "title": "Posiciones en pérdida",
+    "none": "Ninguna posición está en pérdida."
   }
 }

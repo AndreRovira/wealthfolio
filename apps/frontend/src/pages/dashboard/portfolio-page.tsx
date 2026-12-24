@@ -22,6 +22,7 @@ import { DashboardActions } from "./dashboard-actions";
 import { DashboardPortfolioSelector } from "./dashboard-portfolio-selector";
 import { useDashboardPortfolio } from "./use-dashboard-portfolio";
 import { DashboardContent } from "./dashboard-content";
+import { LosingPositionsCard } from "./losing-positions-card";
 
 // Tab icons rendered as duotone Phosphor glyphs
 const OverviewTabIcon: Icon = (props) => <HouseIcon weight="duotone" {...props} />;
@@ -158,6 +159,9 @@ export default function PortfolioPage() {
           </div>
           <div className="order-3 lg:order-none">
             <ReconcileCard />
+          </div>
+          <div className="order-4 lg:order-none">
+            <LosingPositionsCard />
           </div>
         </div>
       </div>
