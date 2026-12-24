@@ -10,6 +10,7 @@ import type {
   EnvelopeBillInput,
   EnvelopeCategoryLink,
   EnvelopeEntry,
+  EnvelopeFlow,
   EnvelopeInput,
   EnvelopeSnapshot,
   FundingRule,
@@ -42,6 +43,8 @@ export const deleteBill = (id: string) => request<void>("DELETE", `/bills/${id}`
 
 export const listEntries = (envelopeId?: string) =>
   request<EnvelopeEntry[]>("GET", `/entries${envelopeId ? `?envelopeId=${envelopeId}` : ""}`);
+export const listFlows = (envelopeId: string) =>
+  request<EnvelopeFlow[]>("GET", `/flows?envelopeId=${envelopeId}`);
 export const addEntry = (input: EntryInput) => request<EnvelopeEntry>("POST", "/entries", input);
 export const deleteEntry = (id: string) => request<void>("DELETE", `/entries/${id}`);
 export const moveMoney = (input: MoveInput) => request<EnvelopeEntry[]>("POST", "/move", input);

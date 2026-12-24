@@ -133,6 +133,24 @@ async fn list_entries(
             .await?,
     ))
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FlowsQuery {
+    envelope_id: String,
+}
+async fn list_flows(
+    axum::Extension(state): axum::Extension<Arc<AppState>>,
+    Query(q): Query<FlowsQuery>,
+) -> ApiResult<Json<Vec<EnvelopeFlow>>> {
+    let base = state.base_currency()?;
+    let timezone = state.timezone()?;
+    Ok(Json(
+        state
+            .envelope_service
+            .list_flows(&q.envelope_id, &base, &timezone)
+            .await?,
+    ))
+}
 async fn add_entry(
     axum::Extension(state): axum::Extension<Arc<AppState>>,
     Json(input): Json<EntryInput>,
@@ -296,6 +314,7 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
             "/spending/envelopes/entries/{id}",
             axum::routing::delete(delete_entry),
         )
+        .route("/spending/envelopes/flows", get(list_flows))
         .route("/spending/envelopes/move", post(move_money))
         .route(
             "/spending/envelopes/rules",

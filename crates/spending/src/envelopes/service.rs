@@ -62,6 +62,7 @@ type Flows = (
     Vec<(String, NaiveDate, String, Decimal)>,
     HashMap<PotKey, Vec<(NaiveDate, Decimal)>>,
     CalculationQuality,
+    Vec<EnvelopeFlow>,
 );
 
 /// A payment this many days before the due date still settles that due date.
@@ -716,9 +717,21 @@ impl EnvelopeService {
         Ok(dropped)
     }
 
-    /// The snapshot under the stored links, or under `links` to measure what
-    /// an edit would do. Bills settle only on today's view of the stored
-    /// links: a past date sees half the charges, a measurement is not real.
+    /// Every activity that moved one of this envelope's pots, as today's
+    /// snapshot counts it: with the ledger entries they add up to its balance.
+    // ponytail: the whole list in one answer; page it by date if an
+    // envelope's history grows slow to open.
+    pub async fn list_flows(
+        &self,
+        envelope_id: &str,
+        currency: &str,
+        timezone: &str,
+    ) -> Result<Vec<EnvelopeFlow>> {
+        let (_, mut flows) = self.read_with_flows(None, currency, timezone, None).await?;
+        flows.retain(|flow| flow.envelope_id == envelope_id);
+        Ok(flows)
+    }
+
     async fn read(
         &self,
         as_of: Option<NaiveDate>,
@@ -726,6 +739,23 @@ impl EnvelopeService {
         timezone: &str,
         links: Option<Vec<EnvelopeCategoryLink>>,
     ) -> Result<EnvelopeSnapshot> {
+        Ok(self
+            .read_with_flows(as_of, currency, timezone, links)
+            .await?
+            .0)
+    }
+
+    /// The snapshot under the stored links, or under `links` to measure what
+    /// an edit would do, with the activity flows it was computed from. Bills
+    /// settle only on today's view of the stored links: a past date sees half
+    /// the charges, a measurement is not real.
+    async fn read_with_flows(
+        &self,
+        as_of: Option<NaiveDate>,
+        currency: &str,
+        timezone: &str,
+        links: Option<Vec<EnvelopeCategoryLink>>,
+    ) -> Result<(EnvelopeSnapshot, Vec<EnvelopeFlow>)> {
         let today = activity_date_in_user_timezone(Utc::now(), timezone);
         let as_of = as_of.unwrap_or(today);
         let settles = links.is_none() && as_of == today;
@@ -774,8 +804,8 @@ impl EnvelopeService {
             .map(|e| (e.id.as_str(), e.start_date))
             .collect();
 
-        let (spent, spent_month, spent_period, income_by_activity, bill_flows, quality) = self
-            .collect_flows(
+        let (spent, spent_month, spent_period, income_by_activity, bill_flows, quality, flows) =
+            self.collect_flows(
                 &envelopes,
                 as_of,
                 month_start,
@@ -1008,15 +1038,18 @@ impl EnvelopeService {
         }
         pending_income.sort_by_key(|p| std::cmp::Reverse(p.date));
 
-        Ok(EnvelopeSnapshot {
-            as_of,
-            currency: currency.to_string(),
-            envelopes: rows,
-            rules,
-            pending_income,
-            total_balance: f64_of(total),
-            quality,
-        })
+        Ok((
+            EnvelopeSnapshot {
+                as_of,
+                currency: currency.to_string(),
+                envelopes: rows,
+                rules,
+                pending_income,
+                total_balance: f64_of(total),
+                quality,
+            },
+            flows,
+        ))
     }
 
     /// Insert the funding entries that scheduled rules owe up to `as_of`.
@@ -1143,6 +1176,7 @@ impl EnvelopeService {
         let mut spent_month: HashMap<String, Decimal> = HashMap::new();
         let mut spent_period: HashMap<String, Decimal> = HashMap::new();
         let mut income = Vec::new();
+        let mut flows = Vec::new();
         let settings = self.spending_settings.get().await?;
         let Some(earliest) = envelopes.iter().map(|e| e.start_date).min() else {
             return Ok((
@@ -1152,6 +1186,7 @@ impl EnvelopeService {
                 income,
                 bill_flows,
                 quality,
+                flows,
             ));
         };
         if !settings.enabled || settings.account_ids.is_empty() {
@@ -1162,6 +1197,7 @@ impl EnvelopeService {
                 income,
                 bill_flows,
                 quality,
+                flows,
             ));
         }
         // Archived accounts too: what a closed card spent still left its pot,
@@ -1198,6 +1234,7 @@ impl EnvelopeService {
                 income,
                 bill_flows,
                 quality,
+                flows,
             ));
         }
         // One day of slack on both ends; the local date decides membership.
@@ -1325,6 +1362,19 @@ impl EnvelopeService {
                         .or_default()
                         .push((local_date, converted));
                 }
+                if converted != Decimal::ZERO {
+                    flows.push(EnvelopeFlow {
+                        activity_id: activity.id.clone(),
+                        account_id: activity.account_id.clone(),
+                        envelope_id: envelope_id.clone(),
+                        bill_id: bill_id.clone(),
+                        date: local_date,
+                        amount: f64_of(-converted),
+                        activity_type: activity.effective_type().to_string(),
+                        description: activity.description.clone(),
+                        notes: activity.notes.clone(),
+                    });
+                }
                 *spent.entry((envelope_id.clone(), bill_id)).or_default() += converted;
                 if local_date >= month_start {
                     *spent_month.entry(envelope_id.clone()).or_default() += converted;
@@ -1368,6 +1418,7 @@ impl EnvelopeService {
             income,
             bill_flows,
             quality,
+            flows,
         ))
     }
 

@@ -310,6 +310,24 @@ pub struct EnvelopeBalance {
     pub bills: Vec<BillBalance>,
 }
 
+/// What one activity took from a pot or gave back to it: the spend the
+/// snapshot nets against the ledger, one row per activity and pot.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeFlow {
+    pub activity_id: String,
+    pub account_id: String,
+    pub envelope_id: String,
+    pub bill_id: Option<String>,
+    pub date: NaiveDate,
+    /// Signed like a ledger entry: negative took from the pot, positive
+    /// (a refund, money back from investing) returned to it. Base currency.
+    pub amount: f64,
+    pub activity_type: String,
+    pub description: Option<String>,
+    pub notes: Option<String>,
+}
+
 /// An income deposit an on-income rule applies to that has no funding yet.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

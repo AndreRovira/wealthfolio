@@ -74,6 +74,22 @@ impl Fixture {
             .id
     }
 
+    async fn pin(&self, activity_id: &str, envelope_id: &str) {
+        self.state
+            .envelope_service
+            .set_activity_envelope(
+                activity_id,
+                ActivityEnvelopeInput {
+                    envelope: Some(ActivityEnvelope {
+                        envelope_id: Some(envelope_id.to_string()),
+                        bill_id: None,
+                    }),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
     async fn balance(&self, envelope_id: &str) -> f64 {
         self.state
             .envelope_service
@@ -275,6 +291,67 @@ async fn envelopes_and_msi_keep_their_books_straight() {
         .await
         .unwrap()
         .is_empty());
+
+    // --- An envelope's history: its ledger entries and the activities that
+    // moved it add up to its balance, a card credit coming back in.
+    let rewards = f.envelope("Rewards").await;
+    f.state
+        .envelope_service
+        .add_entry(
+            serde_json::from_value(json!({
+                "envelopeId": rewards,
+                "entryDate": today,
+                "amount": 500.0,
+                "kind": "adjustment",
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bought = f.withdrawal(&card, 2, 300).await;
+    let cashback = f
+        .state
+        .activity_service
+        .create_activity(
+            serde_json::from_value(json!({
+                "accountId": card.id,
+                "activityType": "CREDIT",
+                "activityDate": (Utc::now() - Duration::days(1)).to_rfc3339(),
+                "amount": 120,
+                "currency": f.currency,
+                "description": "Cashback",
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    f.pin(&bought.id, &rewards).await;
+    f.pin(&cashback.id, &rewards).await;
+    let mut flows = f
+        .state
+        .envelope_service
+        .list_flows(&rewards, &f.currency, TZ)
+        .await
+        .unwrap();
+    flows.sort_by(|a, b| a.amount.total_cmp(&b.amount));
+    let moved: Vec<(&str, f64, Option<&str>)> = flows
+        .iter()
+        .map(|flow| {
+            (
+                flow.activity_id.as_str(),
+                flow.amount,
+                flow.description.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        moved,
+        vec![
+            (bought.id.as_str(), -300.0, None),
+            (cashback.id.as_str(), 120.0, Some("Cashback")),
+        ]
+    );
+    assert_eq!(f.balance(&rewards).await, 500.0 - 300.0 + 120.0);
 
     for key in ["WF_DB_PATH", "WF_SECRET_KEY", "WF_LISTEN_ADDR"] {
         std::env::remove_var(key);

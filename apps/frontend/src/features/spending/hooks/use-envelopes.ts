@@ -29,6 +29,15 @@ export function useEnvelopeEntries(envelopeId: string | null) {
   });
 }
 
+/** The activities that moved an envelope's pots, beside its ledger entries. */
+export function useEnvelopeFlows(envelopeId: string | null) {
+  return useQuery({
+    queryKey: [ENVELOPES_KEY, "flows", envelopeId],
+    queryFn: () => api.listFlows(envelopeId ?? ""),
+    enabled: !!envelopeId,
+  });
+}
+
 export function useEnvelopeMutations() {
   const qc = useQueryClient();
   const invalidate = () => qc.invalidateQueries({ queryKey: [ENVELOPES_KEY] });

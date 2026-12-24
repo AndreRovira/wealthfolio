@@ -71,6 +71,19 @@ export interface EnvelopeEntry {
   activityId: string | null;
 }
 
+/** What one activity took from a pot (negative) or gave back to it (positive). */
+export interface EnvelopeFlow {
+  activityId: string;
+  accountId: string;
+  envelopeId: string;
+  billId: string | null;
+  date: string;
+  amount: number;
+  activityType: string;
+  description: string | null;
+  notes: string | null;
+}
+
 export interface EntryInput {
   envelopeId: string;
   billId?: string | null;
