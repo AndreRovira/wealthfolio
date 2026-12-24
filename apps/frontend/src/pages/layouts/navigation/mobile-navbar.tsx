@@ -127,21 +127,20 @@ export function MobileNavBar({ navigation }: MobileNavBarProps) {
     icon: <Icons.Search2 className="size-6" />,
   };
 
-  // Fork: Activities earns the bar slot Search had; Search lives in More (and
-  // Cmd+K). Portrait shows Dashboard, Holdings, Activities and Insights; a
-  // pinned add-on takes Activities' place, so the bar never holds more than
-  // five items. Landscape has room for one more.
-  const portraitPrimaryCount = directPinnedAddonItems.length > 0 ? 3 : 4;
+  // Fork: portrait shows Dashboard, Holdings, Activities and Search; Insights
+  // and the rest live in More. A pinned add-on takes Activities' place, so the
+  // bar never holds more than five items. Landscape has room for one more.
+  const portraitPrimaryCount = directPinnedAddonItems.length > 0 ? 2 : 3;
   const visiblePrimaryCount = isLandscape ? portraitPrimaryCount + 1 : portraitPrimaryCount;
   const visibleItems = [
     ...primaryItems.slice(0, visiblePrimaryCount),
     ...directPinnedAddonItems,
+    searchItem,
   ].filter(Boolean);
 
   const addonItems = [...overflowPinnedAddonItems, ...addonMenuItems];
   const standardMenuItems: NavLink[] = [
     ...primaryItems.slice(visiblePrimaryCount),
-    searchItem,
     ...secondaryItems,
   ];
   const moreItems = [...standardMenuItems, ...addonItems];
